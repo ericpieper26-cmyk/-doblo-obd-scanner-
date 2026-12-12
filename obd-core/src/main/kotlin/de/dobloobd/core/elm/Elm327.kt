@@ -1,0 +1,90 @@
+package de.dobloobd.core.elm
+
+import de.dobloobd.core.transport.ObdTransport
+import kotlinx.coroutines.delay
+
+data class AdapterInfo(
+    val version: String,
+    val protocol: String,
+    val bus: BusType,
+    val batteryVoltage: String?,
+)
+
+/**
+ * Steuerung eines ELM327 (auch Klone v1.5/v2.1) über einen [ObdTransport].
+ */
+class Elm327(private val transport: ObdTransport) {
+
+    var bus: BusType = BusType.CAN_11
+        private set
+
+    /** Initialisiert Adapter und Fahrzeugbus. Zündung muss an sein. */
+    suspend fun initialize(): AdapterInfo {
+        transport.open()
+
+        // Reset; Klone antworten teils erst nach einer Pause.
+        val version = runCatching { at("ATZ", timeoutMs = 4_000) }
+            .getOrElse { delay(500); at("ATZ", timeoutMs = 4_000) }
+            .lines().lastOrNull { it.contains("ELM", ignoreCase = true) } ?: "unbekannt"
+
+        at("ATE0")              // Echo aus
+        at("ATL0")              // keine Linefeeds
+        at("ATS1")              // Leerzeichen zwischen Bytes
+        at("ATH1")              // Header anzeigen (für Zuordnung zum Steuergerät)
+        optionalAt("ATCAF1")    // CAN-Autoformatierung (PCI-Byte bleibt mit ATH1 sichtbar)
+        optionalAt("ATAT1")     // adaptives Timing
+
+        // Doblo 263 (2016): ISO 15765-4 CAN 11 Bit 500 kbit/s. Zuerst direkt, sonst Auto-Suche.
+        at("ATSP6")
+        if (!probe(timeoutMs = 6_000)) {
+            at("ATSP0")
+            if (!probe(timeoutMs = 20_000)) throw ElmException(ElmError.UNABLE_TO_CONNECT, "0100")
+        }
+
+        val dpn = optionalAt("ATDPN") ?: "6"
+        bus = BusType.fromDpn(dpn)
+        val protocolName = optionalAt("ATDP") ?: dpn
+        val voltage = optionalAt("ATRV")
+
+        return AdapterInfo(version.trim(), protocolName.trim(), bus, voltage?.trim())
+    }
+
+    /** AT-Befehl; liefert die bereinigten Zeilen als Text. */
+    suspend fun at(command: String, timeoutMs: Long = 2_000): String {
+        val raw = transport.send(command, timeoutMs)
+        val cleaned = ElmResponse.clean(raw, command)
+        cleaned.error?.let { throw ElmException(it, command) }
+        return cleaned.lines.joinToString("\n")
+    }
+
+    /** Prüft, ob irgendein Steuergerät auf `0100` positiv antwortet (protokollunabhängig). */
+    private suspend fun probe(timeoutMs: Long): Boolean {
+        val raw = runCatching { transport.send("0100", timeoutMs) }.getOrElse { return false }
+        val cleaned = ElmResponse.clean(raw, "0100")
+        return cleaned.lines.any { it.replace(" ", "").uppercase().contains("4100") }
+    }
+
+    private suspend fun optionalAt(command: String): String? =
+        runCatching { at(command) }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /**
+     * OBD-Anfrage (z. B. `03`, `0105`). Liefert eine Nachricht pro antwortendem Steuergerät.
+     * `NO DATA` ergibt eine leere Liste.
+     */
+    suspend fun obd(command: String, timeoutMs: Long = 4_000): List<EcuMessage> {
+        val raw = transport.send(command, timeoutMs)
+        val cleaned = ElmResponse.clean(raw, command)
+        when (cleaned.error) {
+            null -> Unit
+            ElmError.NO_DATA -> return emptyList()
+            else -> throw ElmException(cleaned.error, command)
+        }
+        return FrameAssembler.assemble(cleaned.lines, bus)
+    }
+
+    /** Freie Eingabe für das Terminal: Rohantwort ohne Interpretation. */
+    suspend fun raw(command: String, timeoutMs: Long = 5_000): String =
+        transport.send(command, timeoutMs).trim()
+
+    fun close() = transport.close()
+}

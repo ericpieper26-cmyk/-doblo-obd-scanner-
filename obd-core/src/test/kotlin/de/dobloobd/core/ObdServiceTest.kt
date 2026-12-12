@@ -1,0 +1,66 @@
+package de.dobloobd.core
+
+import de.dobloobd.core.elm.BusType
+import de.dobloobd.core.obd.DtcKind
+import de.dobloobd.core.obd.ObdService
+import de.dobloobd.core.transport.SimulatedTransport
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class ObdServiceTest {
+
+    @Test
+    fun `full session against simulated Doblo`() = runTest {
+        val sim = SimulatedTransport(latencyMs = 0)
+        val obd = ObdService(sim)
+
+        val info = obd.connect()
+        assertEquals(BusType.CAN_11, info.bus)
+        assertTrue(info.version.contains("ELM327"))
+
+        assertEquals("ZFA26300000771932", obd.readVin())
+
+        val stored = obd.readDtcs(DtcKind.STORED)
+        assertEquals(listOf("P0401", "P2463"), stored.single().dtcs.map { it.code })
+        assertTrue(stored.single().ecu.startsWith("Motorsteuergerät"))
+
+        val all = obd.readAllDtcs()
+        assertEquals(3, all.single().dtcs.size)
+
+        val status = obd.readMonitorStatus()!!
+        assertTrue(status.milOn)
+        assertTrue(status.isDiesel)
+
+        val supported = obd.supportedPids()
+        assertTrue(0x0C in supported && 0x42 in supported)
+        assertEquals(12.7, obd.readPid(0x42)!!.value, 0.001)
+
+        val clear = obd.clearDtcs()
+        assertTrue(clear.single().success)
+        assertTrue(obd.readDtcs(DtcKind.STORED).isEmpty())
+        assertFalse(obd.readMonitorStatus()!!.milOn)
+    }
+
+    @Test
+    fun `clear is rejected while engine runs`() = runTest {
+        val sim = SimulatedTransport(latencyMs = 0)
+        val obd = ObdService(sim)
+        obd.connect()
+        sim.setEngineRunning(true)
+        val result = obd.clearDtcs().single()
+        assertFalse(result.success)
+        assertTrue(result.message.contains("Motor aus"))
+        assertEquals(2, obd.readDtcs(DtcKind.STORED).single().dtcs.size)
+    }
+
+    @Test
+    fun `many stored codes arrive as multi frame`() = runTest {
+        val codes = listOf("P0401", "P2463", "P0299", "P0087", "P0380")
+        val obd = ObdService(SimulatedTransport(latencyMs = 0, initialDtcs = codes, pendingDtcs = emptyList()))
+        obd.connect()
+        assertEquals(codes, obd.readDtcs(DtcKind.STORED).single().dtcs.map { it.code })
+    }
+}

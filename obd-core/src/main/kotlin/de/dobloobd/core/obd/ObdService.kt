@@ -1,0 +1,119 @@
+package de.dobloobd.core.obd
+
+import de.dobloobd.core.elm.AdapterInfo
+import de.dobloobd.core.elm.Elm327
+import de.dobloobd.core.transport.ObdTransport
+
+/** Fehlercodes eines einzelnen Steuergeräts. */
+data class EcuDtcs(val ecu: String, val dtcs: List<Dtc>)
+
+/** Ergebnis des Löschbefehls (Mode 04) je Steuergerät. */
+data class ClearResult(val ecu: String, val success: Boolean, val message: String)
+
+/**
+ * Fachliche OBD2-Funktionen (SAE J1979) auf Basis eines [Elm327].
+ */
+class ObdService(transport: ObdTransport) {
+
+    private val elm = Elm327(transport)
+    private var supportedCache: Set<Int>? = null
+
+    suspend fun connect(): AdapterInfo {
+        supportedCache = null
+        return elm.initialize()
+    }
+
+    fun disconnect() = elm.close()
+
+    suspend fun readDtcs(kind: DtcKind): List<EcuDtcs> =
+        elm.obd(kind.mode, timeoutMs = 6_000)
+            .map { msg -> EcuDtcs(ecuName(msg.header), Dtc.parseResponse(msg.payload, kind, elm.bus.isCan)) }
+            .filter { it.dtcs.isNotEmpty() }
+
+    /** Liest alle drei Fehlerspeicher; nicht unterstützte Speicher werden übersprungen. */
+    suspend fun readAllDtcs(): List<EcuDtcs> =
+        DtcKind.entries.flatMap { kind -> runCatching { readDtcs(kind) }.getOrDefault(emptyList()) }
+            .groupBy { it.ecu }
+            .map { (ecu, list) -> EcuDtcs(ecu, list.flatMap { it.dtcs }) }
+
+    /**
+     * Mode 04: löscht Fehlerspeicher, Freeze-Frame und Readiness-Status.
+     * Voraussetzung laut Norm: Zündung an, Motor aus.
+     */
+    suspend fun clearDtcs(): List<ClearResult> {
+        val responses = elm.obd("04", timeoutMs = 8_000)
+        if (responses.isEmpty()) {
+            return listOf(ClearResult("–", false, "Keine Antwort – Zündung an und Motor aus?"))
+        }
+        return responses.map { msg ->
+            val p = msg.payload
+            when {
+                p.firstOrNull() == 0x44 -> ClearResult(ecuName(msg.header), true, "Fehlerspeicher gelöscht")
+                p.firstOrNull() == 0x7F -> ClearResult(ecuName(msg.header), false, negativeResponse(p.getOrNull(2)))
+                else -> ClearResult(ecuName(msg.header), false, "Unerwartete Antwort")
+            }
+        }
+    }
+
+    suspend fun readVin(): String? {
+        val msg = elm.obd("0902", timeoutMs = 5_000).firstOrNull() ?: return null
+        val p = msg.payload
+        if (p.size < 3 || p[0] != 0x49 || p[1] != 0x02) return null
+        // CAN: 49 02 01 + 17 Zeichen; K-Line: ggf. ohne Zählerbyte.
+        return p.drop(2)
+            .filter { it in 0x30..0x5A }
+            .map { it.toChar() }
+            .joinToString("")
+            .takeLast(17)
+            .takeIf { it.length == 17 }
+    }
+
+    suspend fun readMonitorStatus(): MonitorStatus? =
+        elm.obd("0101").firstNotNullOfOrNull { MonitorStatus.parse(it.payload) }
+
+    suspend fun supportedPids(): Set<Int> {
+        supportedCache?.let { return it }
+        val result = mutableSetOf<Int>()
+        var base = 0x00
+        while (base <= 0xA0) {
+            val cmd = "01%02X".format(base)
+            val msgs = runCatching { elm.obd(cmd) }.getOrDefault(emptyList())
+            val pids = msgs.flatMap { Pids.parseSupported(it.payload) }.toSet()
+            if (pids.isEmpty()) break
+            result += pids
+            if (base + 0x20 !in pids) break
+            base += 0x20
+        }
+        supportedCache = result
+        return result
+    }
+
+    suspend fun readPid(pid: Int): PidValue? =
+        elm.obd("01%02X".format(pid)).firstNotNullOfOrNull { Pids.decode(it.payload) }
+
+    suspend fun batteryVoltage(): String? = runCatching { elm.at("ATRV") }.getOrNull()
+
+    suspend fun terminal(command: String): String = elm.raw(command.trim().uppercase())
+
+    companion object {
+        fun ecuName(header: String): String = when (header.uppercase()) {
+            "7E8", "18DAF110" -> "Motorsteuergerät ($header)"
+            "7E9", "18DAF118" -> "Getriebe ($header)"
+            "7EA", "18DAF128" -> "Steuergerät 3 ($header)"
+            else -> "Steuergerät $header"
+        }
+
+        /** UDS/KWP Negative Response Codes (ISO 14229). */
+        fun negativeResponse(nrc: Int?): String = when (nrc) {
+            0x11 -> "Dienst nicht unterstützt"
+            0x12 -> "Unterfunktion nicht unterstützt"
+            0x21 -> "Steuergerät beschäftigt – erneut versuchen"
+            0x22 -> "Bedingungen nicht erfüllt (Motor aus, Zündung an?)"
+            0x31 -> "Anfrage außerhalb des gültigen Bereichs"
+            0x33 -> "Sicherheitszugang verweigert"
+            0x78 -> "Antwort verzögert"
+            null -> "Abgelehnt"
+            else -> "Abgelehnt (NRC 0x%02X)".format(nrc)
+        }
+    }
+}
