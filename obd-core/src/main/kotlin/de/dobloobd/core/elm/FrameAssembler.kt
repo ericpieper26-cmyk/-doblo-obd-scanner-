@@ -43,25 +43,34 @@ object FrameAssembler {
 
     private data class Frame(val header: String, val bytes: List<Int>)
 
+    private val hexLine = Regex("[0-9A-Fa-f ]+")
+
+    /**
+     * Robust gegenüber Adaptern, die `ATS1` ignorieren: Die Zeile wird ohne Leerzeichen
+     * ausgewertet (Header fester Länge, danach Bytepaare).
+     */
     private fun parseLine(line: String, bus: BusType): Frame? {
-        val tokens = line.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (tokens.isEmpty()) return null
-        if (tokens.any { !it.matches(Regex("[0-9A-Fa-f]+")) }) return null
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || !trimmed.matches(hexLine)) return null
+        val compact = trimmed.replace(" ", "").uppercase()
+
+        fun bytes(hex: String): List<Int>? =
+            if (hex.length % 2 != 0) null else hex.chunked(2).map { it.toInt(16) }
 
         return when (bus) {
             BusType.CAN_11 -> {
-                if (tokens[0].length != 3 || tokens.size < 2) return null
-                Frame(tokens[0].uppercase(), tokens.drop(1).map { it.toInt(16) })
+                if (compact.length < 5) return null
+                Frame(compact.substring(0, 3), bytes(compact.substring(3)) ?: return null)
             }
             BusType.CAN_29 -> {
-                if (tokens.size < 5) return null
-                Frame(tokens.take(4).joinToString("").uppercase(), tokens.drop(4).map { it.toInt(16) })
+                if (compact.length < 10) return null
+                Frame(compact.substring(0, 8), bytes(compact.substring(8)) ?: return null)
             }
             BusType.LEGACY -> {
                 // 3 Header-Bytes, Daten, 1 Prüfsumme. Absender = 3. Header-Byte.
-                if (tokens.size < 5) return null
-                val bytes = tokens.map { it.toInt(16) }
-                Frame(tokens[2].uppercase(), bytes.subList(3, bytes.size - 1))
+                val all = bytes(compact) ?: return null
+                if (all.size < 5) return null
+                Frame("%02X".format(all[2]), all.subList(3, all.size - 1))
             }
         }
     }

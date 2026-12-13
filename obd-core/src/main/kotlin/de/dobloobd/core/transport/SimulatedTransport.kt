@@ -11,12 +11,16 @@ class SimulatedTransport(
     private val latencyMs: Long = 60,
     initialDtcs: List<String> = listOf("P0401", "P2463"),
     pendingDtcs: List<String> = listOf("P0299"),
+    manufacturerDtcs: List<String> = listOf("P0380", "P0670"),
 ) : ObdTransport {
 
     private var open = false
     private var headers = true
     private val stored = initialDtcs.toMutableList()
     private val pending = pendingDtcs.toMutableList()
+    private val fiat = manufacturerDtcs.toMutableList()
+    private var protocol = "6"
+    private var header = "7DF"
     private var engineRunning = false
     private val rnd = Random(42)
 
@@ -42,7 +46,29 @@ class SimulatedTransport(
         return respond(cmd) + "\r\r"
     }
 
-    private fun respond(cmd: String): String = when {
+    private fun respond(cmd: String): String {
+        when {
+            cmd.startsWith("ATSP") -> { protocol = cmd.removePrefix("ATSP").ifEmpty { "0" }; return "OK" }
+            cmd.startsWith("ATSH") -> { header = cmd.removePrefix("ATSH"); return "OK" }
+        }
+        if (cmd.startsWith("AT")) return respondGeneric(cmd)
+        // Fiat-Diagnose: Motorsteuergerät nur über 29-Bit-Adresse DA10F1 mit KWP2000.
+        if (protocol == "7") {
+            if (header != "DA10F1") return "NO DATA"
+            return when (cmd) {
+                "1800FF00" -> fiatFrames(listOf(0x58, fiat.size) + fiat.flatMap { encode(it) + 0xE0 })
+                "1081" -> fiatFrames(listOf(0x50, 0x81))
+                "14FF00" -> { fiat.clear(); fiatFrames(listOf(0x54, 0xFF, 0x00)) }
+                else -> fiatFrames(listOf(0x7F, cmd.take(2).toInt(16), 0x11))
+            }
+        }
+        if (header == "7E0" && (cmd.startsWith("19") || cmd.startsWith("18"))) {
+            return frame("7F %s 11".format(cmd.take(2)))
+        }
+        return respondGeneric(cmd)
+    }
+
+    private fun respondGeneric(cmd: String): String = when {
         cmd == "ATZ" -> "\r\rELM327 v1.5"
         cmd == "ATI" -> "ELM327 v1.5"
         cmd == "ATH0" -> { headers = false; "OK" }
@@ -55,7 +81,7 @@ class SimulatedTransport(
         cmd == "0120" -> frame("41 20 A0 07 B0 11")
         cmd == "0140" -> frame("41 40 4C D0 00 00")
         cmd == "0101" -> {
-            val a = (if (stored.isNotEmpty()) 0x80 else 0) or stored.size
+            val a = (if (stored.isNotEmpty() || fiat.isNotEmpty()) 0x80 else 0) or stored.size
             frame("41 01 %02X 0F E1 A1".format(a))
         }
         cmd == "0104" -> frame("41 04 %02X".format(40 + rnd.nextInt(20)))
@@ -77,7 +103,7 @@ class SimulatedTransport(
         cmd == "07" -> dtcFrames(0x47, pending)
         cmd == "0A" -> "NO DATA"
         cmd == "04" -> if (engineRunning) frame("7F 04 22") else {
-            stored.clear(); pending.clear(); frame("44")
+            stored.clear(); pending.clear(); fiat.clear(); frame("44")
         }
         cmd == "0902" -> listOf(
             "7E8 10 14 49 02 01 5A 46 41",
@@ -106,6 +132,16 @@ class SimulatedTransport(
             lines += "7E8 %02X %s".format(0x20 or (seq and 0x0F), chunk.joinToString(" ") { "%02X".format(it) })
             seq++
         }
+        return lines.joinToString("\r")
+    }
+
+    /** Antwort mit 29-Bit-Header des Motorsteuergeräts (ISO-TP). */
+    private fun fiatFrames(payload: List<Int>): String {
+        fun hex(l: List<Int>) = l.joinToString(" ") { "%02X".format(it) }
+        val h = "18 DA F1 10"
+        if (payload.size <= 7) return "$h %02X %s".format(payload.size, hex(payload))
+        val lines = mutableListOf("$h 1%01X %02X %s".format(payload.size shr 8, payload.size and 0xFF, hex(payload.take(6))))
+        payload.drop(6).chunked(7).forEachIndexed { i, c -> lines += "$h %02X %s".format(0x20 or ((i + 1) and 0x0F), hex(c)) }
         return lines.joinToString("\r")
     }
 

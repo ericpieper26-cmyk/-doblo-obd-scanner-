@@ -7,20 +7,36 @@ import de.dobloobd.core.transport.ObdTransport
 /** Fehlercodes eines einzelnen Steuergeräts. */
 data class EcuDtcs(val ecu: String, val dtcs: List<Dtc>)
 
+/** Ergebnis einer Fehlerspeicher-Abfrage inkl. aufgetretener Probleme. */
+data class DtcReadResult(val ecus: List<EcuDtcs>, val problems: List<String>)
+
+internal fun merge(list: List<EcuDtcs>): List<EcuDtcs> =
+    list.groupBy { it.ecu }.map { (ecu, l) -> EcuDtcs(ecu, l.flatMap { it.dtcs }.distinct()) }
+
 /** Ergebnis des Löschbefehls (Mode 04) je Steuergerät. */
 data class ClearResult(val ecu: String, val success: Boolean, val message: String)
 
 /**
  * Fachliche OBD2-Funktionen (SAE J1979) auf Basis eines [Elm327].
  */
-class ObdService(transport: ObdTransport) {
+class ObdService(transport: ObdTransport, private val log: (String) -> Unit = {}) {
 
     private val elm = Elm327(transport)
+    private val fiat = ManufacturerDiagnostics(elm, log)
     private var supportedCache: Set<Int>? = null
 
     suspend fun connect(): AdapterInfo {
         supportedCache = null
-        return elm.initialize()
+        val info = elm.initialize()
+        fiat.rememberBaseProtocol(info.bus)
+        return info
+    }
+
+    /** Liest den Fiat-Herstellerspeicher des Motorsteuergeräts (siehe [ManufacturerDiagnostics]). */
+    suspend fun readManufacturerDtcs(): ManufacturerDiagnostics.ReadResult {
+        val result = fiat.readEngineDtcs()
+        result.tried.forEach { log("Fiat-Speicher: $it") }
+        return result
     }
 
     fun disconnect() = elm.close()
@@ -30,20 +46,39 @@ class ObdService(transport: ObdTransport) {
             .map { msg -> EcuDtcs(ecuName(msg.header), Dtc.parseResponse(msg.payload, kind, elm.bus.isCan)) }
             .filter { it.dtcs.isNotEmpty() }
 
-    /** Liest alle drei Fehlerspeicher; nicht unterstützte Speicher werden übersprungen. */
-    suspend fun readAllDtcs(): List<EcuDtcs> =
-        DtcKind.entries.flatMap { kind -> runCatching { readDtcs(kind) }.getOrDefault(emptyList()) }
-            .groupBy { it.ecu }
-            .map { (ecu, list) -> EcuDtcs(ecu, list.flatMap { it.dtcs }) }
+    /**
+     * Liest alle drei genormten Fehlerspeicher. Fehler einzelner Speicher werden nicht
+     * verschluckt, sondern in [DtcReadResult.problems] gemeldet.
+     */
+    suspend fun readAllDtcs(): DtcReadResult {
+        val problems = mutableListOf<String>()
+        val found = DtcKind.generic.flatMap { kind ->
+            try {
+                readDtcs(kind)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                problems += "${kind.label} (Mode ${kind.mode}): ${e.message}"
+                emptyList()
+            }
+        }
+        return DtcReadResult(merge(found), problems)
+    }
 
     /**
      * Mode 04: löscht Fehlerspeicher, Freeze-Frame und Readiness-Status.
      * Voraussetzung laut Norm: Zündung an, Motor aus.
      */
     suspend fun clearDtcs(): List<ClearResult> {
+        val generic = clearGeneric()
+        val manufacturer = runCatching { fiat.clear() }
+            .getOrElse { ClearResult("Fiat-Speicher Motor", false, it.message ?: "Fehler") }
+        return generic + listOfNotNull(manufacturer)
+    }
+
+    private suspend fun clearGeneric(): List<ClearResult> {
         val responses = elm.obd("04", timeoutMs = 8_000)
         if (responses.isEmpty()) {
-            return listOf(ClearResult("–", false, "Keine Antwort – Zündung an und Motor aus?"))
+            return listOf(ClearResult("OBD2 (Mode 04)", false, "Keine Antwort – Zündung an und Motor aus?"))
         }
         return responses.map { msg ->
             val p = msg.payload

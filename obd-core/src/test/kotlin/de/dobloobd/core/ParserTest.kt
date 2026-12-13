@@ -85,4 +85,28 @@ class ParserTest {
         val egr = st.monitors.first { it.name.startsWith("AGR") }
         assertFalse(egr.complete)
     }
+
+    @Test
+    fun `parses CAN lines without spaces`() {
+        val msgs = FrameAssembler.assemble(listOf("7E8044301038000"), BusType.CAN_11)
+        assertEquals(listOf(0x43, 0x01, 0x03, 0x80), msgs.single().payload)
+        val m29 = FrameAssembler.assemble(listOf("18DAF11003410C1A"), BusType.CAN_29)
+        assertEquals(listOf(0x41, 0x0C, 0x1A), m29.single().payload)
+    }
+
+    @Test
+    fun `parses UDS and KWP manufacturer DTC responses`() {
+        val uds = de.dobloobd.core.obd.ManufacturerDiagnostics.parseUds(
+            listOf(0x59, 0x02, 0xFF, 0x03, 0x80, 0x13, 0x09, 0x06, 0x70, 0x00, 0x00, 0x01, 0x18, 0x00, 0x00),
+        )!!
+        assertEquals(listOf("P0380"), uds.map { it.code }) // Status 0 wird ignoriert
+        assertTrue(uds.single().detail!!.contains("aktiv"))
+        assertTrue(uds.single().detail!!.contains("Fehlerart 13"))
+
+        val kwp = de.dobloobd.core.obd.ManufacturerDiagnostics.parseKwp(listOf(0x58, 0x02, 0x03, 0x80, 0xE0, 0x24, 0x63, 0x20))!!
+        assertEquals(listOf("P0380", "P2463"), kwp.map { it.code })
+        assertTrue(kwp[0].detail!!.startsWith("aktiv"))
+        assertTrue(kwp[1].detail!!.startsWith("gespeichert"))
+        assertNull(de.dobloobd.core.obd.ManufacturerDiagnostics.parseKwp(listOf(0x7F, 0x18, 0x11)))
+    }
 }

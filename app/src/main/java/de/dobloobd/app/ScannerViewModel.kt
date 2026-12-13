@@ -12,6 +12,7 @@ import de.dobloobd.core.obd.MonitorStatus
 import de.dobloobd.core.obd.ObdService
 import de.dobloobd.core.obd.PidValue
 import de.dobloobd.core.obd.Pids
+import de.dobloobd.core.transport.LoggingTransport
 import de.dobloobd.core.transport.SimulatedTransport
 import de.dobloobd.core.transport.TcpTransport
 import kotlinx.coroutines.Job
@@ -47,8 +48,15 @@ data class UiState(
     val live: List<PidValue> = emptyList(),
     val liveRunning: Boolean = false,
     val terminal: List<String> = emptyList(),
+    val log: List<String> = emptyList(),
+    /** Probleme beim letzten Auslesen (nicht lesbare Speicher, Fiat-Speicher nicht erreichbar). */
+    val readProblems: List<String> = emptyList(),
+    /** Über welchen Weg der Fiat-Herstellerspeicher gelesen wurde; `null` = nicht erreichbar. */
+    val fiatRoute: String? = null,
     val message: String? = null,
 ) {
+    val dtcCount get() = dtcs.orEmpty().sumOf { it.dtcs.size }
+
     val isConnected get() = connection is ConnectionState.Connected
 }
 
@@ -88,7 +96,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
                     val factory = wifi.wifiSocketFactory() ?: javax.net.SocketFactory.getDefault()
                     TcpTransport(s.host, port, factory)
                 }
-                val service = ObdService(transport)
+                val service = ObdService(LoggingTransport(transport, ::appendLog), ::appendLog)
                 val info = service.connect()
                 obd = service
                 _state.update { it.copy(connection = ConnectionState.Connected(info, s.demoMode), voltage = info.batteryVoltage) }
@@ -106,23 +114,38 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         stopLive()
         obd?.disconnect()
         obd = null
-        _state.update { UiState(host = it.host, port = it.port, demoMode = it.demoMode) }
+        _state.update { UiState(host = it.host, port = it.port, demoMode = it.demoMode, log = it.log) }
     }
 
     fun readDtcs() = runObd { loadDtcs(it) }
 
     private suspend fun loadDtcs(svc: ObdService) {
-        val result = svc.readAllDtcs()
-        _state.update { it.copy(dtcs = result, clearResults = null) }
-        val n = result.sumOf { it.dtcs.size }
-        _state.update { it.copy(message = if (n == 0) "Keine Fehler gespeichert" else "$n Fehlercode(s) gefunden") }
+        val generic = svc.readAllDtcs()
+        val fiat = runCatching { svc.readManufacturerDtcs() }.getOrNull()
+        val monitor = runCatching { svc.readMonitorStatus() }.getOrNull()
+
+        val ecus = generic.ecus.toMutableList()
+        if (fiat != null && fiat.dtcs.isNotEmpty()) ecus += EcuDtcs("Motorsteuergerät – Fiat-Fehlerspeicher", fiat.dtcs)
+        val problems = generic.problems.toMutableList()
+        if (fiat?.route == null) {
+            problems += "Fiat-Fehlerspeicher nicht erreichbar (" +
+                (fiat?.tried?.joinToString("; ") ?: "Abfrage fehlgeschlagen") + ")"
+        }
+        _state.update {
+            it.copy(
+                dtcs = ecus, clearResults = null, readProblems = problems,
+                fiatRoute = fiat?.route?.name, monitor = monitor ?: it.monitor,
+            )
+        }
+        val n = ecus.sumOf { it.dtcs.size }
+        _state.update { it.copy(message = if (n == 0) "Keine Fehlercodes gefunden" else "$n Fehlercode(s) gefunden") }
     }
 
     fun clearDtcs() = runObd { svc ->
         val results = svc.clearDtcs()
-        _state.update { it.copy(clearResults = results) }
         delay(1_000)
-        _state.update { it.copy(dtcs = svc.readAllDtcs(), monitor = svc.readMonitorStatus()) }
+        loadDtcs(svc)
+        _state.update { it.copy(clearResults = results) }
         _state.update {
             it.copy(message = if (results.all(ClearResult::success)) "Fehlerspeicher gelöscht" else results.joinToString { r -> r.message })
         }
@@ -178,6 +201,23 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun appendLog(line: String) {
+        val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.GERMANY).format(Date())
+        _state.update { it.copy(log = (it.log + "$time $line").takeLast(1_000)) }
+    }
+
+    fun clearLog() = _state.update { it.copy(log = emptyList()) }
+
+    /** Rohdaten-Log als Text zum Teilen. */
+    fun buildLogReport(): String = buildString {
+        val s = _state.value
+        appendLine("Doblo OBD – Rohdaten-Log")
+        (s.connection as? ConnectionState.Connected)?.let { appendLine("Adapter: ${it.info.version}, ${it.info.protocol}") }
+        s.monitor?.let { appendLine("MIL: ${if (it.milOn) "AN" else "aus"}, gemeldet: ${it.dtcCount}") }
+        appendLine()
+        s.log.forEach { appendLine(it) }
+    }
+
     /** Textbericht zum Teilen (WhatsApp, Mail, Werkstatt). */
     fun buildReport(): String = buildString {
         val s = _state.value
@@ -190,7 +230,14 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         if (dtcs.isEmpty()) appendLine("Keine Fehlercodes.")
         dtcs.forEach { ecu ->
             appendLine(ecu.ecu)
-            ecu.dtcs.forEach { d -> appendLine("  ${d.code} [${d.kind.label}] ${dtcDb.describe(d.code)}") }
+            ecu.dtcs.forEach { d ->
+                appendLine("  ${d.code} [${d.kind.label}${d.detail?.let { ", $it" } ?: ""}] ${dtcDb.describe(d.code)}")
+            }
+        }
+        if (s.readProblems.isNotEmpty()) {
+            appendLine()
+            appendLine("Hinweise:")
+            s.readProblems.forEach { appendLine("  - $it") }
         }
     }
 

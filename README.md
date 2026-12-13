@@ -4,13 +4,15 @@ Kostenlose, werbefreie Android-App zum **Auslesen und Löschen von OBD2-Fehlerco
 WLAN-ELM327-Adapter (getestet gegen den Simulator, Zielfahrzeug: Fiat Doblo 263, 1.3 Multijet, Bj. 2016,
 Adapter: cartrend OBDII WiFi, Art.-Nr. 10559).
 
-## Funktionen (v0.1)
+## Funktionen (v0.2)
 
 | Bereich | Inhalt |
 |---|---|
 | Verbindung | WLAN-ELM327 per TCP (Standard `192.168.0.10:35000`), automatische Bindung ans Adapter-WLAN, Demo-Modus ohne Auto |
 | Fehlercodes | Gespeichert (03), ausstehend (07), permanent (0A), deutsche Klartexte offline (~190 Codes + Gruppen-Fallback) |
-| Löschen | Mode 04 mit Sicherheitsabfrage, Auswertung von Ablehnungen (z. B. Motor läuft → NRC 0x22) |
+| Fiat-Fehlerspeicher | Herstellerspeicher des Motorsteuergeräts per UDS (0x19) bzw. KWP2000 (0x18), über 7E0 oder Fiat-29-Bit-Adresse 18DA10F1 – zeigt u. a. Glühanlagen-/Notlauffehler, die generisches OBD2 nicht meldet |
+| Diagnose-Log | Alle Befehle und Rohantworten des Adapters, teilbar zur Fehlersuche |
+| Löschen | Mode 04 plus Fiat-Speicher (UDS 0x14 / KWP 0x14) mit Sicherheitsabfrage, Auswertung von Ablehnungen (z. B. Motor läuft → NRC 0x22) |
 | Live-Daten | Drehzahl, Temperaturen, Ladedruck, Luftmasse, Raildruck, Spannung u. a. (nur vom Auto unterstützte PIDs) |
 | Fahrzeug | FIN, Motorkontrollleuchte, Readiness-Monitore (AU), Bordspannung, Adapter-/Protokollinfo |
 | Terminal | Freie AT-/OBD-Befehle |

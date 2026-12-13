@@ -82,6 +82,22 @@ class Elm327(private val transport: ObdTransport) {
         return FrameAssembler.assemble(cleaned.lines, bus)
     }
 
+    /** Protokoll fest einstellen (`6` = CAN 11 Bit 500k, `7` = CAN 29 Bit 500k). */
+    suspend fun setProtocol(number: String) {
+        at("ATSP$number")
+        bus = BusType.fromDpn(number)
+    }
+
+    /** Sende-Header setzen (z. B. `7E0` oder `DA10F1`). */
+    suspend fun setHeader(header: String) {
+        at("ATSH$header")
+    }
+
+    /** Nur Antworten von dieser CAN-ID annehmen; `null` = automatisch. */
+    suspend fun setReceiveAddress(address: String?) {
+        if (address == null) optionalAt("ATAR") else at("ATCRA$address")
+    }
+
     /** Freie Eingabe für das Terminal: Rohantwort ohne Interpretation. */
     suspend fun raw(command: String, timeoutMs: Long = 5_000): String =
         transport.send(command, timeoutMs).trim()

@@ -5,10 +5,22 @@ enum class DtcKind(val mode: String, val responseSid: Int, val label: String) {
     STORED("03", 0x43, "Gespeichert"),
     PENDING("07", 0x47, "Sporadisch / ausstehend"),
     PERMANENT("0A", 0x4A, "Permanent"),
+
+    /** Fiat-Herstellerspeicher des Motorsteuergeräts (UDS 0x19 / KWP2000 0x18). */
+    MANUFACTURER("", 0, "Fiat-Fehlerspeicher"),
+    ;
+
+    companion object {
+        /** Die genormten OBD2-Speicher (Mode 03/07/0A). */
+        val generic = listOf(STORED, PENDING, PERMANENT)
+    }
 }
 
-/** Ein Diagnose-Fehlercode, z. B. `P0401`. */
-data class Dtc(val code: String, val kind: DtcKind) {
+/**
+ * Ein Diagnose-Fehlercode, z. B. `P0401`.
+ * @param detail Zusatzinfo aus dem Herstellerspeicher (Fehlerart, Status), sonst `null`
+ */
+data class Dtc(val code: String, val kind: DtcKind, val detail: String? = null) {
     val system: String
         get() = when (code.first()) {
             'P' -> "Antrieb"

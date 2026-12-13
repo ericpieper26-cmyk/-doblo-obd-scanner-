@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LinkOff
@@ -74,6 +75,7 @@ private enum class Tab(val title: String, val icon: ImageVector) {
     LIVE("Live", Icons.Filled.Speed),
     VEHICLE("Fahrzeug", Icons.Filled.DirectionsCar),
     TERMINAL("Terminal", Icons.Filled.Terminal),
+    LOG("Log", Icons.Filled.BugReport),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -125,13 +127,14 @@ fun ScannerApp(vm: ScannerViewModel, onShare: (String) -> Unit) {
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (!state.isConnected) {
-                ConnectScreen(state, vm)
+                ConnectScreen(state, vm, onShare)
             } else {
                 when (Tab.entries[tab]) {
                     Tab.FAULTS -> FaultsScreen(state, vm)
                     Tab.LIVE -> LiveScreen(state, vm)
                     Tab.VEHICLE -> VehicleScreen(state, vm)
                     Tab.TERMINAL -> TerminalScreen(state, vm)
+                    Tab.LOG -> LogScreen(state, vm, onShare)
                 }
             }
         }
@@ -139,7 +142,7 @@ fun ScannerApp(vm: ScannerViewModel, onShare: (String) -> Unit) {
 }
 
 @Composable
-private fun ConnectScreen(state: UiState, vm: ScannerViewModel) {
+private fun ConnectScreen(state: UiState, vm: ScannerViewModel, onShare: (String) -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -187,10 +190,15 @@ private fun ConnectScreen(state: UiState, vm: ScannerViewModel) {
                     Modifier.padding(12.dp),
                 )
             }
+            if (state.log.isNotEmpty()) {
+                OutlinedButton(onClick = { onShare(vm.buildLogReport()) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Rohdaten-Log teilen")
+                }
+            }
         }
         Text(
-            "Hinweis: Standard-OBD2 erreicht das Motorsteuergerät. Airbag, Body Computer und ABS " +
-                "nutzen beim Doblo Fiat-eigene Protokolle und werden in dieser Version noch nicht gelesen.",
+            "Hinweis: Gelesen werden die OBD2-Speicher und der Fiat-Fehlerspeicher des Motorsteuergeräts. " +
+                "Airbag, Body Computer und ABS werden in dieser Version noch nicht gelesen.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -221,12 +229,57 @@ private fun FaultsScreen(state: UiState, vm: ScannerViewModel) {
                 }
             }
         }
+        state.monitor?.let { m ->
+            item {
+                val contradiction = m.milOn && state.dtcs != null && state.dtcCount == 0
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (m.milOn) MaterialTheme.colorScheme.errorContainer
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            "Motorkontrollleuchte laut Steuergerät: ${if (m.milOn) "AN" else "aus"}" +
+                                " · gemeldete OBD-Fehler: ${m.dtcCount}",
+                            fontWeight = FontWeight.Medium,
+                        )
+                        if (contradiction) {
+                            Text(
+                                "Widerspruch: Leuchte an, aber kein Code lesbar. Bitte im Tab „Log“ " +
+                                    "den Rohdaten-Log teilen, damit die Antworten des Adapters geprüft werden können.",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (state.readProblems.isNotEmpty()) {
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("Hinweise beim Auslesen", style = MaterialTheme.typography.titleSmall)
+                        state.readProblems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
+        state.fiatRoute?.let {
+            item {
+                Text(
+                    "Fiat-Fehlerspeicher gelesen über: $it",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         val dtcs = state.dtcs
         when {
             dtcs == null -> item { Text("Noch nicht ausgelesen.") }
             dtcs.isEmpty() -> item {
                 Card(Modifier.fillMaxWidth()) {
-                    Text("✓ Keine Fehlercodes im Motorsteuergerät.", Modifier.padding(16.dp))
+                    Text("Keine Fehlercodes gefunden.", Modifier.padding(16.dp))
                 }
             }
             else -> dtcs.forEach { ecu ->
@@ -240,6 +293,9 @@ private fun FaultsScreen(state: UiState, vm: ScannerViewModel) {
                                 Text(d.kind.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                             }
                             Text(vm.dtcDb.describe(d.code))
+                            d.detail?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
                             Text(
                                 "${d.system}${if (d.isManufacturerSpecific) " · Fiat-spezifisch" else ""}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -362,6 +418,29 @@ private fun TerminalScreen(state: UiState, vm: ScannerViewModel) {
             )
             Spacer(Modifier.width(8.dp))
             Button(onClick = { vm.sendTerminal(input); input = "" }) { Text("Senden") }
+        }
+    }
+}
+
+@Composable
+private fun LogScreen(state: UiState, vm: ScannerViewModel, onShare: (String) -> Unit) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(state.log.size) {
+        if (state.log.isNotEmpty()) listState.scrollToItem(state.log.size - 1)
+    }
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text(
+            "Alle Befehle an den Adapter und seine Rohantworten. Bei Problemen: auslesen, dann teilen.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onShare(vm.buildLogReport()) }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Filled.Share, null); Spacer(Modifier.width(6.dp)); Text("Log teilen")
+            }
+            OutlinedButton(onClick = vm::clearLog, modifier = Modifier.weight(1f)) { Text("Leeren") }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
+            items(state.log) { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

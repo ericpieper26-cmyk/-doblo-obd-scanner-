@@ -28,7 +28,8 @@ class ObdServiceTest {
         assertTrue(stored.single().ecu.startsWith("Motorsteuergerät"))
 
         val all = obd.readAllDtcs()
-        assertEquals(3, all.single().dtcs.size)
+        assertEquals(3, all.ecus.single().dtcs.size)
+        assertTrue(all.problems.isEmpty())
 
         val status = obd.readMonitorStatus()!!
         assertTrue(status.milOn)
@@ -62,5 +63,28 @@ class ObdServiceTest {
         val obd = ObdService(SimulatedTransport(latencyMs = 0, initialDtcs = codes, pendingDtcs = emptyList()))
         obd.connect()
         assertEquals(codes, obd.readDtcs(DtcKind.STORED).single().dtcs.map { it.code })
+    }
+
+    @Test
+    fun `finds Fiat manufacturer codes when generic OBD reports none`() = runTest {
+        // Situation am Doblo: Glühwendel-Leuchte an, Mode 03/07 leer.
+        val sim = SimulatedTransport(latencyMs = 0, initialDtcs = emptyList(), pendingDtcs = emptyList())
+        val obd = ObdService(sim)
+        obd.connect()
+
+        assertTrue(obd.readAllDtcs().ecus.isEmpty())
+        assertTrue(obd.readMonitorStatus()!!.milOn)
+
+        val fiat = obd.readManufacturerDtcs()
+        assertEquals("KWP2000 Fiat-Adresse 10 (CAN 29 Bit)", fiat.route?.name)
+        assertEquals(listOf("P0380", "P0670"), fiat.dtcs.map { it.code })
+        assertTrue(fiat.dtcs.all { it.kind == DtcKind.MANUFACTURER && it.detail!!.contains("aktiv") })
+
+        // Nach der Fiat-Abfrage funktioniert generisches OBD weiter (Protokoll wiederhergestellt).
+        assertEquals(12.7, obd.readPid(0x42)!!.value, 0.001)
+
+        val clear = obd.clearDtcs()
+        assertTrue(clear.all { it.success }, clear.toString())
+        assertTrue(obd.readManufacturerDtcs().dtcs.isEmpty())
     }
 }
