@@ -11,7 +11,6 @@ import de.dobloobd.core.obd.EcuDtcs
 import de.dobloobd.core.obd.MonitorStatus
 import de.dobloobd.core.obd.ObdService
 import de.dobloobd.core.obd.PidValue
-import de.dobloobd.core.obd.Pids
 import de.dobloobd.core.transport.LoggingTransport
 import de.dobloobd.core.transport.SimulatedTransport
 import de.dobloobd.core.transport.TcpTransport
@@ -167,10 +166,9 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         liveJob = viewModelScope.launch {
             _state.update { it.copy(liveRunning = true) }
             try {
-                val supported = svc.supportedPids()
-                val pids = Pids.all.filter { it.pid in supported }
+                val pids = svc.livePids()
                 if (pids.isEmpty()) {
-                    _state.update { it.copy(message = "Fahrzeug meldet keine bekannten Messwerte") }
+                    _state.update { it.copy(message = "Keine Messwerte lesbar – bitte Log teilen") }
                     return@launch
                 }
                 while (isActive) {

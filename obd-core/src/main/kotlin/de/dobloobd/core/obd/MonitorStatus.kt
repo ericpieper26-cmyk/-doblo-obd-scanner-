@@ -6,6 +6,8 @@ data class MonitorStatus(
     val dtcCount: Int,
     val isDiesel: Boolean,
     val monitors: List<Monitor>,
+    /** Antwortendes Steuergerät. */
+    val ecu: String? = null,
 ) {
     data class Monitor(val name: String, val complete: Boolean)
 

@@ -12,6 +12,8 @@ class SimulatedTransport(
     initialDtcs: List<String> = listOf("P0401", "P2463"),
     pendingDtcs: List<String> = listOf("P0299"),
     manufacturerDtcs: List<String> = listOf("P0380", "P0670"),
+    /** Fahrzeug spricht OBD nur mit 29-Bit-IDs (wie Erics Doblo: ISO 15765-4 CAN 29/500). */
+    private val canId29: Boolean = false,
 ) : ObdTransport {
 
     private var open = false
@@ -52,9 +54,10 @@ class SimulatedTransport(
             cmd.startsWith("ATSH") -> { header = cmd.removePrefix("ATSH"); return "OK" }
         }
         if (cmd.startsWith("AT")) return respondGeneric(cmd)
+        if (canId29 && protocol == "6") return "NO DATA"
+        if (!canId29 && protocol == "7" && header != "DA10F1") return "NO DATA"
         // Fiat-Diagnose: Motorsteuergerät nur über 29-Bit-Adresse DA10F1 mit KWP2000.
-        if (protocol == "7") {
-            if (header != "DA10F1") return "NO DATA"
+        if (protocol == "7" && header == "DA10F1") {
             return when (cmd) {
                 "1800FF00" -> fiatFrames(listOf(0x58, fiat.size) + fiat.flatMap { encode(it) + 0xE0 })
                 "1081" -> fiatFrames(listOf(0x50, 0x81))
@@ -73,8 +76,8 @@ class SimulatedTransport(
         cmd == "ATI" -> "ELM327 v1.5"
         cmd == "ATH0" -> { headers = false; "OK" }
         cmd == "ATH1" -> { headers = true; "OK" }
-        cmd == "ATDPN" -> "A6"
-        cmd == "ATDP" -> "AUTO, ISO 15765-4 (CAN 11/500)"
+        cmd == "ATDPN" -> if (canId29) "A7" else "A6"
+        cmd == "ATDP" -> if (canId29) "AUTO, ISO 15765-4 (CAN 29/500)" else "AUTO, ISO 15765-4 (CAN 11/500)"
         cmd == "ATRV" -> "12.6V"
         cmd.startsWith("AT") -> "OK"
         cmd == "0100" -> frame("41 00 98 3B A0 13")
@@ -106,16 +109,18 @@ class SimulatedTransport(
             stored.clear(); pending.clear(); fiat.clear(); frame("44")
         }
         cmd == "0902" -> listOf(
-            "7E8 10 14 49 02 01 5A 46 41",
-            "7E8 21 32 36 33 30 30 30 30",
-            "7E8 22 30 37 37 31 39 33 32",
+            "$hdr 10 14 49 02 01 5A 46 41",
+            "$hdr 21 32 36 33 30 30 30 30",
+            "$hdr 22 30 37 37 31 39 33 32",
         ).joinToString("\r") // VIN: ZFA26300000771932
         else -> "?"
     }
 
+    private val hdr get() = if (canId29) "18 DA F1 10" else "7E8"
+
     private fun frame(data: String): String {
         val bytes = data.split(" ")
-        return if (headers) "7E8 %02X %s".format(bytes.size, data) else data
+        return if (headers) "$hdr %02X %s".format(bytes.size, data) else data
     }
 
     private fun dtcFrames(sid: Int, codes: List<String>): String {
@@ -126,10 +131,10 @@ class SimulatedTransport(
         }
         val lines = mutableListOf<String>()
         val first = payload.take(6)
-        lines += "7E8 10 %02X %s".format(payload.size, first.joinToString(" ") { "%02X".format(it) })
+        lines += "$hdr 10 %02X %s".format(payload.size, first.joinToString(" ") { "%02X".format(it) })
         var seq = 1
         payload.drop(6).chunked(7).forEach { chunk ->
-            lines += "7E8 %02X %s".format(0x20 or (seq and 0x0F), chunk.joinToString(" ") { "%02X".format(it) })
+            lines += "$hdr %02X %s".format(0x20 or (seq and 0x0F), chunk.joinToString(" ") { "%02X".format(it) })
             seq++
         }
         return lines.joinToString("\r")

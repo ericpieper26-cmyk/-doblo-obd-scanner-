@@ -46,7 +46,8 @@ class ManufacturerDiagnostics(private val elm: Elm327, private val log: (String)
 
     suspend fun readEngineDtcs(): ReadResult {
         val tried = mutableListOf<String>()
-        val order = workingRoute?.let { listOf(it) + (routes - it) } ?: routes
+        val byBus = routes.sortedBy { if (it.protocol == restoreProtocol) 0 else 1 }
+        val order = workingRoute?.let { listOf(it) + (byBus - it) } ?: byBus
         try {
             for (route in order) {
                 val outcome = try {

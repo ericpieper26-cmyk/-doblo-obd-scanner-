@@ -1,6 +1,7 @@
 package de.dobloobd.core.obd
 
 import de.dobloobd.core.elm.AdapterInfo
+import de.dobloobd.core.elm.EcuMessage
 import de.dobloobd.core.elm.Elm327
 import de.dobloobd.core.transport.ObdTransport
 
@@ -104,7 +105,9 @@ class ObdService(transport: ObdTransport, private val log: (String) -> Unit = {}
     }
 
     suspend fun readMonitorStatus(): MonitorStatus? =
-        elm.obd("0101").firstNotNullOfOrNull { MonitorStatus.parse(it.payload) }
+        elm.obd("0101").engineFirst().firstNotNullOfOrNull { msg ->
+            MonitorStatus.parse(msg.payload)?.copy(ecu = ecuName(msg.header))
+        }
 
     suspend fun supportedPids(): Set<Int> {
         supportedCache?.let { return it }
@@ -112,7 +115,9 @@ class ObdService(transport: ObdTransport, private val log: (String) -> Unit = {}
         var base = 0x00
         while (base <= 0xA0) {
             val cmd = "01%02X".format(base)
-            val msgs = runCatching { elm.obd(cmd) }.getOrDefault(emptyList())
+            val msgs = runCatching { elm.obd(cmd) }
+                .onFailure { log("PID-Liste $cmd: ${it.message}") }
+                .getOrDefault(emptyList())
             val pids = msgs.flatMap { Pids.parseSupported(it.payload) }.toSet()
             if (pids.isEmpty()) break
             result += pids
@@ -124,13 +129,31 @@ class ObdService(transport: ObdTransport, private val log: (String) -> Unit = {}
     }
 
     suspend fun readPid(pid: Int): PidValue? =
-        elm.obd("01%02X".format(pid)).firstNotNullOfOrNull { Pids.decode(it.payload) }
+        elm.obd("01%02X".format(pid)).engineFirst().firstNotNullOfOrNull { Pids.decode(it.payload) }
+
+    /**
+     * Messwerte für die Live-Anzeige. Meldet das Fahrzeug keine (bekannten) unterstützten PIDs,
+     * werden alle bekannten PIDs einmal direkt abgefragt und die antwortenden verwendet.
+     */
+    suspend fun livePids(): List<PidDef> {
+        val supported = supportedPids()
+        val listed = Pids.all.filter { it.pid in supported }
+        if (listed.isNotEmpty()) return listed
+        log("Keine unterstützten PIDs gemeldet – frage alle bekannten PIDs direkt ab")
+        return Pids.all.filter { def -> runCatching { readPid(def.pid) }.getOrNull() != null }
+    }
 
     suspend fun batteryVoltage(): String? = runCatching { elm.at("ATRV") }.getOrNull()
 
     suspend fun terminal(command: String): String = elm.raw(command.trim().uppercase())
 
     companion object {
+        private val engineHeaders = setOf("7E8", "18DAF110")
+
+        /** Antworten des Motorsteuergeräts zuerst (bei mehreren antwortenden Steuergeräten). */
+        internal fun List<EcuMessage>.engineFirst(): List<EcuMessage> =
+            sortedBy { if (it.header.uppercase() in engineHeaders) 0 else 1 }
+
         fun ecuName(header: String): String = when (header.uppercase()) {
             "7E8", "18DAF110" -> "Motorsteuergerät ($header)"
             "7E9", "18DAF118" -> "Getriebe ($header)"

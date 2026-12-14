@@ -34,14 +34,15 @@ class Elm327(private val transport: ObdTransport) {
         optionalAt("ATCAF1")    // CAN-Autoformatierung (PCI-Byte bleibt mit ATH1 sichtbar)
         optionalAt("ATAT1")     // adaptives Timing
 
-        // Doblo 263 (2016): ISO 15765-4 CAN 11 Bit 500 kbit/s. Zuerst direkt, sonst Auto-Suche.
-        at("ATSP6")
-        if (!probe(timeoutMs = 6_000)) {
-            at("ATSP0")
-            if (!probe(timeoutMs = 20_000)) throw ElmException(ElmError.UNABLE_TO_CONNECT, "0100")
+        // Doblo 263: je nach Steuergerät CAN 11 Bit (ATSP6) oder 29 Bit (ATSP7), je 500 kbit/s.
+        val found = listOf("6" to 6_000L, "7" to 6_000L, "0" to 20_000L).any { (sp, timeout) ->
+            at("ATSP$sp")
+            probe(timeoutMs = timeout)
         }
+        if (!found) throw ElmException(ElmError.UNABLE_TO_CONNECT, "0100")
 
         val dpn = optionalAt("ATDPN") ?: "6"
+        // ATDPN liefert z. B. "A7" (automatisch gefunden) oder "7".
         bus = BusType.fromDpn(dpn)
         val protocolName = optionalAt("ATDP") ?: dpn
         val voltage = optionalAt("ATRV")

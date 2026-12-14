@@ -64,6 +64,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import de.dobloobd.app.BuildConfig
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.dobloobd.app.ConnectionState
@@ -95,7 +97,7 @@ fun ScannerApp(vm: ScannerViewModel, onShare: (String) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Doblo OBD") },
+                title = { Text("Doblo OBD v${BuildConfig.VERSION_NAME}") },
                 actions = {
                     if (state.isConnected) {
                         IconButton(onClick = { onShare(vm.buildReport()) }) {
@@ -378,7 +380,8 @@ private fun VehicleScreen(state: UiState, vm: ScannerViewModel) {
             InfoCard("Status") {
                 InfoRow("Motorkontrollleuchte", if (m.milOn) "AN" else "aus")
                 InfoRow("Gemeldete Fehler", m.dtcCount.toString())
-                InfoRow("Motortyp", if (m.isDiesel) "Diesel" else "Benziner")
+                InfoRow("Zündungsart (OBD-Meldung)", if (m.isDiesel) "Selbstzünder (Diesel)" else "nicht als Diesel gemeldet")
+                m.ecu?.let { InfoRow("Antwort von", it) }
             }
             InfoCard("Readiness (AU-Prüfungen)") {
                 m.monitors.forEach { InfoRow(it.name, if (it.complete) "✓ fertig" else "… offen") }
@@ -457,8 +460,8 @@ private fun InfoCard(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth()) {
-        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontWeight = FontWeight.Medium)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(0.45f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.weight(0.55f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
     }
 }

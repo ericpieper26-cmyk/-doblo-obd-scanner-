@@ -87,4 +87,23 @@ class ObdServiceTest {
         assertTrue(clear.all { it.success }, clear.toString())
         assertTrue(obd.readManufacturerDtcs().dtcs.isEmpty())
     }
+
+    @Test
+    fun `29 bit vehicle like Erics Doblo - generic, live and Fiat memory`() = runTest {
+        val sim = SimulatedTransport(latencyMs = 0, initialDtcs = emptyList(), pendingDtcs = emptyList(), canId29 = true)
+        val obd = ObdService(sim)
+        val info = obd.connect()
+        assertEquals(BusType.CAN_29, info.bus)
+
+        val status = obd.readMonitorStatus()!!
+        assertTrue(status.ecu!!.startsWith("Motorsteuergerät"))
+        assertTrue(obd.livePids().any { it.pid == 0x0C })
+        assertEquals("ZFA26300000771932", obd.readVin())
+
+        val fiat = obd.readManufacturerDtcs()
+        // Bei 29-Bit-Fahrzeugen werden die 29-Bit-Routen zuerst probiert.
+        assertTrue(fiat.route!!.protocol == "7")
+        assertEquals(listOf("P0380", "P0670"), fiat.dtcs.map { it.code })
+        assertEquals(12.7, obd.readPid(0x42)!!.value, 0.001)
+    }
 }
