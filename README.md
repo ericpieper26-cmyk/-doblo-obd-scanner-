@@ -4,13 +4,13 @@ Kostenlose, werbefreie Android-App zum **Auslesen und Löschen von OBD2-Fehlerco
 WLAN-ELM327-Adapter (getestet gegen den Simulator, Zielfahrzeug: Fiat Doblo 263, 1.3 Multijet, Bj. 2016,
 Adapter: cartrend OBDII WiFi, Art.-Nr. 10559).
 
-## Funktionen (v0.3)
+## Funktionen (v0.4)
 
 | Bereich | Inhalt |
 |---|---|
 | Verbindung | WLAN-ELM327 per TCP (Standard `192.168.0.10:35000`), automatische Bindung ans Adapter-WLAN, Demo-Modus ohne Auto |
 | Fehlercodes | Gespeichert (03), ausstehend (07), permanent (0A), deutsche Klartexte offline (~190 Codes + Gruppen-Fallback) |
-| Fiat-Fehlerspeicher | Herstellerspeicher des Motorsteuergeräts per UDS (0x19) bzw. KWP2000 (0x18), über 7E0 oder Fiat-29-Bit-Adresse 18DA10F1 – zeigt u. a. Glühanlagen-/Notlauffehler, die generisches OBD2 nicht meldet |
+| Fiat-Fehlerspeicher | Scan aller Steuergeräte (Motor, Getriebe, ABS/ESP, Lenkung, Body Computer, Airbag, Kombiinstrument, Einparkhilfe, Radio) per UDS (0x19) bzw. KWP2000 (0x18) über Fiat-29-Bit-Adressen `18DA<xx>F1`, Motor auch über 7E0 – zeigt u. a. Glühanlagen-/Notlauffehler, die generisches OBD2 nicht meldet |
 | Diagnose-Log | Alle Befehle und Rohantworten des Adapters, teilbar zur Fehlersuche |
 | Löschen | Mode 04 plus Fiat-Speicher (UDS 0x14 / KWP 0x14) mit Sicherheitsabfrage, Auswertung von Ablehnungen (z. B. Motor läuft → NRC 0x22) |
 | Live-Daten | Drehzahl, Temperaturen, Ladedruck, Luftmasse, Raildruck, Spannung u. a. (nur vom Auto unterstützte PIDs) |
@@ -20,9 +20,9 @@ Adapter: cartrend OBDII WiFi, Art.-Nr. 10559).
 
 ## Grenzen
 
-- Standard-OBD2 erreicht beim Doblo das **Motorsteuergerät**. Airbag, Body Computer, ABS und Kombiinstrument
-  nutzen Fiat-eigene Diagnose (teils B-CAN auf Pin 1/9). Das ist für eine spätere Version vorgesehen und hängt davon
-  ab, ob der Adapter diese Pins beschaltet.
+- Steuergeräte am Fiat-B-CAN (Pin 1/9, 50 kbit/s) sind mit einem einfachen ELM327 nur erreichbar, wenn der
+  Body Computer sie über den OBD-CAN weiterleitet. Welche antworten, zeigt der Scan.
+- Kein Codieren, Anlernen oder Flashen (herstellergeschützt, mit WLAN-ELM327 riskant).
 - Herstellerspezifische Fiat-Codes (P1xxx, B1xxx, U1xxx …) werden erkannt und als solche markiert, haben aber keinen Detailtext.
 
 ## Installation

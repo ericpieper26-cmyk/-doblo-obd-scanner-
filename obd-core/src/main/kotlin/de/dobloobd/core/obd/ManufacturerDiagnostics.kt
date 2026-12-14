@@ -6,19 +6,23 @@ import de.dobloobd.core.elm.EcuMessage
 import kotlinx.coroutines.CancellationException
 
 /**
- * Liest den Fiat-Herstellerfehlerspeicher des Motorsteuergeräts.
+ * Liest und löscht die Fiat-Herstellerfehlerspeicher aller erreichbaren Steuergeräte.
  *
- * Hintergrund: Generisches OBD2 (Mode 03) meldet nur abgasrelevante Fehler. Fiat-Multijet-
- * Steuergeräte legen z. B. Glühanlagen- oder Notlauf-Fehler (Glühwendel-Leuchte) oft nur im
- * Herstellerspeicher ab. Der ist per UDS (0x19) bzw. KWP2000 (0x18) über CAN erreichbar –
- * je nach Steuergerät über die OBD-IDs 7E0/7E8 oder die Fiat-IDs 18DA10F1/18DAF110.
+ * Hintergrund: Generisches OBD2 (Mode 03) meldet nur abgasrelevante Fehler des Motors.
+ * Fiat legt z. B. Glühanlagen-, Notlauf-, Airbag- oder Body-Computer-Fehler nur in den
+ * Herstellerspeichern ab. Diese sind per UDS (0x19) bzw. KWP2000 (0x18) über CAN erreichbar,
+ * bei Fiat meist über 29-Bit-IDs `18DA<ziel>F1` / `18DAF1<ziel>`, beim Motor teils auch 7E0/7E8.
  *
- * Es werden nacheinander mehrere Varianten probiert; die erste, die antwortet, wird gemerkt
- * und auch fürs Löschen verwendet.
+ * Für jedes Steuergerät werden die Varianten nacheinander probiert (nur Lesedienste); die erste,
+ * die antwortet, wird gemerkt und auch fürs Löschen verwendet. Nicht verbaute oder über diesen
+ * Adapter nicht erreichbare Steuergeräte antworten einfach nicht.
  */
 class ManufacturerDiagnostics(private val elm: Elm327, private val log: (String) -> Unit = {}) {
 
     enum class Service { UDS, KWP }
+
+    /** Ein mögliches Steuergerät. [address] = Fiat-Diagnoseadresse (29 Bit). */
+    data class Target(val name: String, val address: String, val obd11: Pair<String, String>? = null)
 
     data class Route(
         val name: String,
@@ -32,80 +36,119 @@ class ManufacturerDiagnostics(private val elm: Elm327, private val log: (String)
         val session get() = if (service == Service.UDS) "1003" else "1081"
     }
 
-    data class ReadResult(val route: Route?, val dtcs: List<Dtc>, val tried: List<String>)
+    data class ReadResult(val ecu: String, val route: Route?, val dtcs: List<Dtc>, val tried: List<String>)
 
-    private var workingRoute: Route? = null
-    private var needsSession = false
+    private data class Working(val route: Route, val needsSession: Boolean)
 
-    val routes = listOf(
-        Route("UDS über 7E0 (CAN 11 Bit)", "6", "7E0", "7E8", Service.UDS),
-        Route("KWP2000 über 7E0 (CAN 11 Bit)", "6", "7E0", "7E8", Service.KWP),
-        Route("UDS Fiat-Adresse 10 (CAN 29 Bit)", "7", "DA10F1", "18DAF110", Service.UDS),
-        Route("KWP2000 Fiat-Adresse 10 (CAN 29 Bit)", "7", "DA10F1", "18DAF110", Service.KWP),
+    private val working = linkedMapOf<String, Working>()
+
+    val targets = listOf(
+        Target("Motorsteuergerät", "10", "7E0" to "7E8"),
+        Target("Getriebe", "18"),
+        Target("ABS/ESP", "28"),
+        Target("Servolenkung", "30"),
+        Target("Body Computer", "40"),
+        Target("Airbag", "58"),
+        Target("Kombiinstrument", "60"),
+        Target("Einparkhilfe", "6A"),
+        Target("Radio/Uconnect", "87"),
     )
 
-    suspend fun readEngineDtcs(): ReadResult {
+    fun routesFor(t: Target): List<Route> = buildList {
+        add(Route("UDS 29 Bit (Adresse ${t.address})", "7", "DA${t.address}F1", "18DAF1${t.address}", Service.UDS))
+        add(Route("KWP2000 29 Bit (Adresse ${t.address})", "7", "DA${t.address}F1", "18DAF1${t.address}", Service.KWP))
+        t.obd11?.let { (tx, rx) ->
+            add(Route("UDS 11 Bit ($tx)", "6", tx, rx, Service.UDS))
+            add(Route("KWP2000 11 Bit ($tx)", "6", tx, rx, Service.KWP))
+        }
+    }.sortedBy { if (it.protocol == restoreProtocol) 0 else 1 }
+
+    /** Nur das Motorsteuergerät. */
+    suspend fun readEngineDtcs(): ReadResult = try {
+        readTarget(targets.first())
+    } finally {
+        restore()
+    }
+
+    /** Alle Steuergeräte nacheinander; [onProgress] meldet das gerade geprüfte. */
+    suspend fun readAll(onProgress: (String) -> Unit = {}): List<ReadResult> = try {
+        targets.map { onProgress(it.name); readTarget(it) }
+    } finally {
+        restore()
+    }
+
+    private suspend fun readTarget(target: Target): ReadResult {
         val tried = mutableListOf<String>()
-        val byBus = routes.sortedBy { if (it.protocol == restoreProtocol) 0 else 1 }
-        val order = workingRoute?.let { listOf(it) + (byBus - it) } ?: byBus
-        try {
-            for (route in order) {
-                val outcome = try {
-                    attempt(route)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    "Fehler: ${e.message}"
-                }
-                if (outcome is List<*>) {
-                    workingRoute = route
-                    @Suppress("UNCHECKED_CAST")
-                    return ReadResult(route, outcome as List<Dtc>, tried + "${route.name}: OK")
-                }
-                tried += "${route.name}: $outcome"
+        val known = working[target.name]?.route
+        val all = routesFor(target)
+        val order = known?.let { listOf(it) + (all - it) } ?: all
+        for (route in order) {
+            val outcome = try {
+                attempt(route)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Attempt.Failed("Fehler: ${e.message}")
             }
-            return ReadResult(null, emptyList(), tried)
-        } finally {
-            restore()
+            when (outcome) {
+                is Attempt.Ok -> {
+                    working[target.name] = Working(route, outcome.needsSession)
+                    return ReadResult(target.name, route, outcome.dtcs, tried + "${route.name}: OK")
+                }
+                is Attempt.Failed -> tried += "${route.name}: ${outcome.reason}"
+            }
         }
+        working.remove(target.name)
+        return ReadResult(target.name, null, emptyList(), tried)
     }
 
-    /** Löscht den Herstellerspeicher über die zuletzt erfolgreiche Route. */
-    suspend fun clear(): ClearResult? {
-        val route = workingRoute ?: return null
-        try {
-            select(route)
-            if (needsSession) elm.obd(route.session)
-            val reply = elm.obd(route.clearRequest, timeoutMs = 8_000).finalResponse()
-            return when {
-                reply == null -> ClearResult(route.name, false, "Keine Antwort")
-                reply.payload.firstOrNull() == 0x54 -> ClearResult("Fiat-Speicher Motor", true, "Herstellerspeicher gelöscht")
-                reply.payload.firstOrNull() == 0x7F ->
-                    ClearResult("Fiat-Speicher Motor", false, ObdService.negativeResponse(reply.payload.getOrNull(2)))
-                else -> ClearResult("Fiat-Speicher Motor", false, "Unerwartete Antwort")
-            }
-        } finally {
-            restore()
-        }
+    /** Löscht die Herstellerspeicher aller Steuergeräte, die beim Lesen geantwortet haben. */
+    suspend fun clearAll(): List<ClearResult> = try {
+        working.map { (ecu, w) -> clearOne(ecu, w) }
+    } finally {
+        restore()
     }
 
-    /** @return Liste der Fehler bei Erfolg, sonst Beschreibung des Misserfolgs. */
-    private suspend fun attempt(route: Route): Any {
+    private suspend fun clearOne(ecu: String, w: Working): ClearResult = try {
+        select(w.route)
+        if (w.needsSession) elm.obd(w.route.session)
+        val reply = elm.obd(w.route.clearRequest, timeoutMs = 8_000).finalResponse()
+        when {
+            reply == null -> ClearResult(ecu, false, "Keine Antwort")
+            reply.payload.firstOrNull() == 0x54 -> ClearResult(ecu, true, "Fiat-Fehlerspeicher gelöscht")
+            reply.payload.firstOrNull() == 0x7F -> ClearResult(ecu, false, ObdService.negativeResponse(reply.payload.getOrNull(2)))
+            else -> ClearResult(ecu, false, "Unerwartete Antwort")
+        }
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        ClearResult(ecu, false, e.message ?: "Fehler")
+    }
+
+    private sealed interface Attempt {
+        data class Ok(val dtcs: List<Dtc>, val needsSession: Boolean) : Attempt
+        data class Failed(val reason: String) : Attempt
+    }
+
+    private suspend fun attempt(route: Route): Attempt {
         select(route)
-        var reply = elm.obd(route.readRequest, timeoutMs = 8_000).finalResponse()
-            ?: return "keine Antwort"
+        var needsSession = false
+        var reply = elm.obd(route.readRequest, timeoutMs = 5_000).finalResponse()
+            ?: return Attempt.Failed("keine Antwort")
         if (reply.isNegative() && reply.payload.getOrNull(2) in setOf(0x22, 0x7E, 0x7F, 0x80)) {
             val session = elm.obd(route.session).finalResponse()
             if (session != null && !session.isNegative()) {
                 needsSession = true
-                reply = elm.obd(route.readRequest, timeoutMs = 8_000).finalResponse() ?: return "keine Antwort"
+                reply = elm.obd(route.readRequest, timeoutMs = 5_000).finalResponse()
+                    ?: return Attempt.Failed("keine Antwort")
             }
         }
-        if (reply.isNegative()) return "abgelehnt (${ObdService.negativeResponse(reply.payload.getOrNull(2))})"
+        if (reply.isNegative()) {
+            return Attempt.Failed("abgelehnt (${ObdService.negativeResponse(reply.payload.getOrNull(2))})")
+        }
         val dtcs = when (route.service) {
             Service.UDS -> parseUds(reply.payload)
             Service.KWP -> parseKwp(reply.payload)
-        } ?: return "unerwartete Antwort"
-        return dtcs
+        } ?: return Attempt.Failed("unerwartete Antwort")
+        return Attempt.Ok(dtcs, needsSession)
     }
 
     private suspend fun select(route: Route) {

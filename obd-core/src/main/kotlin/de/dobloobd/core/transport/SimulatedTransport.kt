@@ -21,6 +21,7 @@ class SimulatedTransport(
     private val stored = initialDtcs.toMutableList()
     private val pending = pendingDtcs.toMutableList()
     private val fiat = manufacturerDtcs.toMutableList()
+    private val airbag = mutableListOf("B1A00")
     private var protocol = "6"
     private var header = "7DF"
     private var engineRunning = false
@@ -57,6 +58,15 @@ class SimulatedTransport(
         if (canId29 && protocol == "6") return "NO DATA"
         if (!canId29 && protocol == "7" && header != "DA10F1") return "NO DATA"
         // Fiat-Diagnose: Motorsteuergerät nur über 29-Bit-Adresse DA10F1 mit KWP2000.
+        // Airbag (Adresse 58) spricht UDS.
+        if (protocol == "7" && header == "DA58F1") {
+            return when (cmd) {
+                "1902FF" -> fiatFrames(listOf(0x59, 0x02, 0xFF) + airbag.flatMap { encode(it) + listOf(0x00, 0x09) }, "58")
+                "14FFFFFF" -> { airbag.clear(); fiatFrames(listOf(0x54), "58") }
+                else -> fiatFrames(listOf(0x7F, cmd.take(2).toInt(16), 0x11), "58")
+            }
+        }
+        if (protocol == "7" && header.startsWith("DA") && header != "DA10F1" && header != "DB33F1") return "NO DATA"
         if (protocol == "7" && header == "DA10F1") {
             return when (cmd) {
                 "1800FF00" -> fiatFrames(listOf(0x58, fiat.size) + fiat.flatMap { encode(it) + 0xE0 })
@@ -141,9 +151,9 @@ class SimulatedTransport(
     }
 
     /** Antwort mit 29-Bit-Header des Motorsteuergeräts (ISO-TP). */
-    private fun fiatFrames(payload: List<Int>): String {
+    private fun fiatFrames(payload: List<Int>, ecu: String = "10"): String {
         fun hex(l: List<Int>) = l.joinToString(" ") { "%02X".format(it) }
-        val h = "18 DA F1 10"
+        val h = "18 DA F1 $ecu"
         if (payload.size <= 7) return "$h %02X %s".format(payload.size, hex(payload))
         val lines = mutableListOf("$h 1%01X %02X %s".format(payload.size shr 8, payload.size and 0xFF, hex(payload.take(6))))
         payload.drop(6).chunked(7).forEachIndexed { i, c -> lines += "$h %02X %s".format(0x20 or ((i + 1) and 0x0F), hex(c)) }

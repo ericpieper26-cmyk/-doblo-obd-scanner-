@@ -76,7 +76,7 @@ class ObdServiceTest {
         assertTrue(obd.readMonitorStatus()!!.milOn)
 
         val fiat = obd.readManufacturerDtcs()
-        assertEquals("KWP2000 Fiat-Adresse 10 (CAN 29 Bit)", fiat.route?.name)
+        assertEquals("KWP2000 29 Bit (Adresse 10)", fiat.route?.name)
         assertEquals(listOf("P0380", "P0670"), fiat.dtcs.map { it.code })
         assertTrue(fiat.dtcs.all { it.kind == DtcKind.MANUFACTURER && it.detail!!.contains("aktiv") })
 
@@ -104,6 +104,25 @@ class ObdServiceTest {
         // Bei 29-Bit-Fahrzeugen werden die 29-Bit-Routen zuerst probiert.
         assertTrue(fiat.route!!.protocol == "7")
         assertEquals(listOf("P0380", "P0670"), fiat.dtcs.map { it.code })
+        assertEquals(12.7, obd.readPid(0x42)!!.value, 0.001)
+    }
+
+    @Test
+    fun `scans all control units and clears every reachable one`() = runTest {
+        val sim = SimulatedTransport(latencyMs = 0, initialDtcs = emptyList(), pendingDtcs = emptyList(), canId29 = true)
+        val obd = ObdService(sim)
+        obd.connect()
+
+        val progress = mutableListOf<String>()
+        val results = obd.readAllEcus { progress += it }
+        assertEquals(9, progress.size)
+        val reachable = results.filter { it.route != null }.associate { it.ecu to it.dtcs.map { d -> d.code } }
+        assertEquals(mapOf("Motorsteuergerät" to listOf("P0380", "P0670"), "Airbag" to listOf("B1A00")), reachable)
+
+        val cleared = obd.clearDtcs()
+        assertTrue(cleared.all { it.success }, cleared.toString())
+        assertEquals(3, cleared.size) // Mode 04 + Motor + Airbag
+        assertTrue(obd.readAllEcus().all { it.dtcs.isEmpty() })
         assertEquals(12.7, obd.readPid(0x42)!!.value, 0.001)
     }
 }

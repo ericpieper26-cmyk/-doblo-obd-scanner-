@@ -36,8 +36,15 @@ class ObdService(transport: ObdTransport, private val log: (String) -> Unit = {}
     /** Liest den Fiat-Herstellerspeicher des Motorsteuergeräts (siehe [ManufacturerDiagnostics]). */
     suspend fun readManufacturerDtcs(): ManufacturerDiagnostics.ReadResult {
         val result = fiat.readEngineDtcs()
-        result.tried.forEach { log("Fiat-Speicher: $it") }
+        result.tried.forEach { log("${result.ecu}: $it") }
         return result
+    }
+
+    /** Liest die Fiat-Herstellerspeicher aller bekannten Steuergeräte. */
+    suspend fun readAllEcus(onProgress: (String) -> Unit = {}): List<ManufacturerDiagnostics.ReadResult> {
+        val results = fiat.readAll(onProgress)
+        results.forEach { r -> r.tried.forEach { log("${r.ecu}: $it") } }
+        return results
     }
 
     fun disconnect() = elm.close()
@@ -71,9 +78,9 @@ class ObdService(transport: ObdTransport, private val log: (String) -> Unit = {}
      */
     suspend fun clearDtcs(): List<ClearResult> {
         val generic = clearGeneric()
-        val manufacturer = runCatching { fiat.clear() }
-            .getOrElse { ClearResult("Fiat-Speicher Motor", false, it.message ?: "Fehler") }
-        return generic + listOfNotNull(manufacturer)
+        val manufacturer = runCatching { fiat.clearAll() }
+            .getOrElse { listOf(ClearResult("Fiat-Speicher", false, it.message ?: "Fehler")) }
+        return generic + manufacturer
     }
 
     private suspend fun clearGeneric(): List<ClearResult> {

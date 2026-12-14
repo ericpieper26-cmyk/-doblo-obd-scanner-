@@ -50,8 +50,10 @@ data class UiState(
     val log: List<String> = emptyList(),
     /** Probleme beim letzten Auslesen (nicht lesbare Speicher, Fiat-Speicher nicht erreichbar). */
     val readProblems: List<String> = emptyList(),
-    /** Über welchen Weg der Fiat-Herstellerspeicher gelesen wurde; `null` = nicht erreichbar. */
-    val fiatRoute: String? = null,
+    /** Welche Steuergeräte beim Scan geantwortet haben. */
+    val ecuSummary: String? = null,
+    /** Fortschritt des Steuergeräte-Scans, z. B. „Prüfe Airbag …“. */
+    val scanStatus: String? = null,
     val message: String? = null,
 ) {
     val dtcCount get() = dtcs.orEmpty().sumOf { it.dtcs.size }
@@ -120,20 +122,27 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadDtcs(svc: ObdService) {
         val generic = svc.readAllDtcs()
-        val fiat = runCatching { svc.readManufacturerDtcs() }.getOrNull()
         val monitor = runCatching { svc.readMonitorStatus() }.getOrNull()
+        val scan = runCatching {
+            svc.readAllEcus { ecu -> _state.update { it.copy(scanStatus = "Prüfe $ecu …") } }
+        }.getOrElse { e ->
+            _state.update { it.copy(readProblems = listOf("Steuergeräte-Scan fehlgeschlagen: ${e.message}")) }
+            emptyList()
+        }
 
-        val ecus = generic.ecus.toMutableList()
-        if (fiat != null && fiat.dtcs.isNotEmpty()) ecus += EcuDtcs("Motorsteuergerät – Fiat-Fehlerspeicher", fiat.dtcs)
-        val problems = generic.problems.toMutableList()
-        if (fiat?.route == null) {
-            problems += "Fiat-Fehlerspeicher nicht erreichbar (" +
-                (fiat?.tried?.joinToString("; ") ?: "Abfrage fehlgeschlagen") + ")"
+        val ecus = generic.ecus.map { it.copy(ecu = "${it.ecu} – OBD2") }.toMutableList()
+        scan.filter { it.dtcs.isNotEmpty() }.forEach { ecus += EcuDtcs("${it.ecu} – Fiat-Fehlerspeicher", it.dtcs) }
+
+        val reached = scan.filter { it.route != null }.map { it.ecu }
+        val missing = scan.filter { it.route == null }.map { it.ecu }
+        val summary = if (scan.isEmpty()) null else buildString {
+            append("Erreicht: ").append(reached.ifEmpty { listOf("keines") }.joinToString())
+            if (missing.isNotEmpty()) append("\nNicht erreicht: ").append(missing.joinToString())
         }
         _state.update {
             it.copy(
-                dtcs = ecus, clearResults = null, readProblems = problems,
-                fiatRoute = fiat?.route?.name, monitor = monitor ?: it.monitor,
+                dtcs = ecus, clearResults = null, readProblems = generic.problems,
+                ecuSummary = summary, scanStatus = null, monitor = monitor ?: it.monitor,
             )
         }
         val n = ecus.sumOf { it.dtcs.size }

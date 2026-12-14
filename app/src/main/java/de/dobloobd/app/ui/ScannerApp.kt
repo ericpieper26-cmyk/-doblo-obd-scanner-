@@ -199,8 +199,9 @@ private fun ConnectScreen(state: UiState, vm: ScannerViewModel, onShare: (String
             }
         }
         Text(
-            "Hinweis: Gelesen werden die OBD2-Speicher und der Fiat-Fehlerspeicher des Motorsteuergeräts. " +
-                "Airbag, Body Computer und ABS werden in dieser Version noch nicht gelesen.",
+            "Gelesen werden die OBD2-Speicher und die Fiat-Fehlerspeicher von Motor, Getriebe, ABS, " +
+                "Lenkung, Body Computer, Airbag, Kombiinstrument, Einparkhilfe und Radio – soweit sie über " +
+                "den Adapter erreichbar sind.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -267,10 +268,13 @@ private fun FaultsScreen(state: UiState, vm: ScannerViewModel) {
                 }
             }
         }
-        state.fiatRoute?.let {
+        state.scanStatus?.let {
+            item { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+        }
+        state.ecuSummary?.let {
             item {
                 Text(
-                    "Fiat-Fehlerspeicher gelesen über: $it",
+                    "Steuergeräte-Scan\n$it",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
