@@ -1,0 +1,195 @@
+# Code	Beschreibung (generische SAE-J2012-Codes, deutsch). Herstellerspezifische Fiat-Codes (P1xxx, B1xxx, U1xxx …) sind nicht enthalten.
+P0001	Kraftstoffmengenregler – Stromkreis offen
+P0002	Kraftstoffmengenregler – Bereich/Funktion
+P0003	Kraftstoffmengenregler – Signal zu niedrig
+P0004	Kraftstoffmengenregler – Signal zu hoch
+P0016	Kurbelwelle/Nockenwelle – Zuordnung fehlerhaft (Bank 1, Sensor A)
+P0045	Turbolader-Ladedrucksteller – Stromkreis offen
+P0046	Turbolader-Ladedrucksteller – Bereich/Funktion
+P0047	Turbolader-Ladedrucksteller – Signal zu niedrig
+P0048	Turbolader-Ladedrucksteller – Signal zu hoch
+P0069	Saugrohrdruck/Luftdruck – Plausibilität
+P0087	Kraftstoff-Raildruck zu niedrig
+P0088	Kraftstoff-Raildruck zu hoch
+P0089	Kraftstoffdruckregler – Funktion
+P0090	Kraftstoffdruckregler – Stromkreis offen
+P0091	Kraftstoffdruckregler – Stromkreis Masseschluss
+P0092	Kraftstoffdruckregler – Stromkreis Kurzschluss nach Plus
+P0093	Kraftstoffsystem – großes Leck erkannt
+P0100	Luftmassenmesser – Stromkreis
+P0101	Luftmassenmesser – Bereich/Funktion
+P0102	Luftmassenmesser – Signal zu niedrig
+P0103	Luftmassenmesser – Signal zu hoch
+P0105	Saugrohrdruck-/Luftdrucksensor – Stromkreis
+P0106	Saugrohrdruck-/Luftdrucksensor – Bereich/Funktion
+P0107	Saugrohrdruck-/Luftdrucksensor – Signal zu niedrig
+P0108	Saugrohrdruck-/Luftdrucksensor – Signal zu hoch
+P0110	Ansauglufttemperatursensor – Stromkreis
+P0111	Ansauglufttemperatursensor – Bereich/Funktion
+P0112	Ansauglufttemperatursensor – Signal zu niedrig
+P0113	Ansauglufttemperatursensor – Signal zu hoch
+P0115	Kühlmitteltemperatursensor – Stromkreis
+P0116	Kühlmitteltemperatursensor – Bereich/Funktion
+P0117	Kühlmitteltemperatursensor – Signal zu niedrig
+P0118	Kühlmitteltemperatursensor – Signal zu hoch
+P0128	Kühlmitteltemperatur unter Regeltemperatur (Thermostat)
+P0180	Kraftstofftemperatursensor A – Stromkreis
+P0182	Kraftstofftemperatursensor A – Signal zu niedrig
+P0183	Kraftstofftemperatursensor A – Signal zu hoch
+P0190	Raildrucksensor – Stromkreis
+P0191	Raildrucksensor – Bereich/Funktion
+P0192	Raildrucksensor – Signal zu niedrig
+P0193	Raildrucksensor – Signal zu hoch
+P0200	Einspritzdüsen – Stromkreis
+P0201	Einspritzdüse Zylinder 1 – Stromkreis
+P0202	Einspritzdüse Zylinder 2 – Stromkreis
+P0203	Einspritzdüse Zylinder 3 – Stromkreis
+P0204	Einspritzdüse Zylinder 4 – Stromkreis
+P0217	Motor-Übertemperatur
+P0219	Motor-Überdrehzahl
+P0220	Pedalwertgeber B – Stromkreis
+P0225	Pedalwertgeber C – Stromkreis
+P0234	Turbolader – Ladedruck zu hoch (Overboost)
+P0235	Ladedrucksensor A – Stromkreis
+P0236	Ladedrucksensor A – Bereich/Funktion
+P0237	Ladedrucksensor A – Signal zu niedrig
+P0238	Ladedrucksensor A – Signal zu hoch
+P0243	Ladedruckregelventil A – Stromkreis
+P0245	Ladedruckregelventil A – Signal zu niedrig
+P0246	Ladedruckregelventil A – Signal zu hoch
+P0251	Einspritzpumpe – Mengensteuerung (Nocken/Rotor)
+P0263	Zylinder 1 – Beitrag/Gleichlauf
+P0266	Zylinder 2 – Beitrag/Gleichlauf
+P0269	Zylinder 3 – Beitrag/Gleichlauf
+P0272	Zylinder 4 – Beitrag/Gleichlauf
+P0299	Turbolader – Ladedruck zu niedrig (Underboost)
+P0300	Zufällige/mehrfache Verbrennungsaussetzer erkannt
+P0301	Verbrennungsaussetzer Zylinder 1
+P0302	Verbrennungsaussetzer Zylinder 2
+P0303	Verbrennungsaussetzer Zylinder 3
+P0304	Verbrennungsaussetzer Zylinder 4
+P0335	Kurbelwellensensor A – Stromkreis
+P0336	Kurbelwellensensor A – Bereich/Funktion
+P0337	Kurbelwellensensor A – Signal zu niedrig
+P0338	Kurbelwellensensor A – Signal zu hoch
+P0340	Nockenwellensensor A – Stromkreis
+P0341	Nockenwellensensor A – Bereich/Funktion
+P0380	Glühkerzen/Heizung A – Stromkreis
+P0381	Glühanzeige – Stromkreis
+P0382	Glühkerzen/Heizung B – Stromkreis
+P0400	Abgasrückführung (AGR) – Durchfluss
+P0401	Abgasrückführung (AGR) – Durchfluss zu gering
+P0402	Abgasrückführung (AGR) – Durchfluss zu hoch
+P0403	AGR-Ventil – Stromkreis
+P0404	AGR-Ventil – Bereich/Funktion
+P0405	AGR-Positionssensor A – Signal zu niedrig
+P0406	AGR-Positionssensor A – Signal zu hoch
+P0407	AGR-Positionssensor B – Signal zu niedrig
+P0408	AGR-Positionssensor B – Signal zu hoch
+P0409	AGR-Sensor A – Stromkreis
+P0420	Katalysator Bank 1 – Wirkungsgrad unter Schwellwert
+P0470	Abgasdrucksensor – Stromkreis
+P0471	Abgasdrucksensor – Bereich/Funktion
+P0472	Abgasdrucksensor – Signal zu niedrig
+P0473	Abgasdrucksensor – Signal zu hoch
+P0480	Kühlerlüfter 1 – Ansteuerung
+P0481	Kühlerlüfter 2 – Ansteuerung
+P0487	AGR-Drosselklappe – Stromkreis
+P0488	AGR-Drosselklappe – Bereich/Funktion
+P0500	Fahrgeschwindigkeitssensor A
+P0501	Fahrgeschwindigkeitssensor A – Bereich/Funktion
+P0504	Bremslichtschalter A/B – Plausibilität
+P0520	Öldrucksensor/-schalter – Stromkreis
+P0524	Motoröldruck zu niedrig
+P0530	Klimaanlagen-Drucksensor – Stromkreis
+P0560	Bordnetzspannung
+P0562	Bordnetzspannung zu niedrig
+P0563	Bordnetzspannung zu hoch
+P0571	Bremsschalter A – Stromkreis
+P0575	Tempomat – Eingangssignal
+P0600	Serielle Datenverbindung (CAN) – Kommunikation
+P0601	Steuergerät – Prüfsummenfehler Speicher
+P0602	Steuergerät – Programmierfehler
+P0603	Steuergerät – KAM-Speicherfehler
+P0604	Steuergerät – RAM-Fehler
+P0605	Steuergerät – ROM-Fehler
+P0606	Steuergerät – Prozessorfehler
+P0607	Steuergerät – Leistungsfehler
+P0615	Anlasserrelais – Stromkreis
+P0627	Kraftstoffpumpe – Ansteuerung offen
+P0641	Sensorversorgung A – Spannung
+P0642	Sensorversorgung A – Spannung zu niedrig
+P0643	Sensorversorgung A – Spannung zu hoch
+P0651	Sensorversorgung B – Spannung
+P0652	Sensorversorgung B – Spannung zu niedrig
+P0653	Sensorversorgung B – Spannung zu hoch
+P0670	Glühzeitsteuergerät – Stromkreis
+P0671	Glühkerze Zylinder 1 – Stromkreis
+P0672	Glühkerze Zylinder 2 – Stromkreis
+P0673	Glühkerze Zylinder 3 – Stromkreis
+P0674	Glühkerze Zylinder 4 – Stromkreis
+P0683	Glühzeitsteuergerät – Kommunikation mit Motorsteuergerät
+P0685	Hauptrelais – Stromkreis offen
+P0687	Hauptrelais – Kurzschluss nach Masse
+P0700	Getriebesteuerung – Fehler angefordert
+P0704	Kupplungsschalter – Eingangssignal
+P0830	Kupplungspedalschalter A – Stromkreis
+P1000	(Hersteller) Readiness-Tests noch nicht abgeschlossen
+P2002	Partikelfilter Bank 1 – Wirkungsgrad unter Schwellwert
+P2003	Partikelfilter Bank 2 – Wirkungsgrad unter Schwellwert
+P2008	Ansaugkrümmer-Klappensteuerung – Stromkreis offen
+P2009	Ansaugkrümmer-Klappensteuerung – Signal zu niedrig
+P2010	Ansaugkrümmer-Klappensteuerung – Signal zu hoch
+P2031	Abgastemperatursensor 2 – Stromkreis
+P2032	Abgastemperatursensor 2 – Signal zu niedrig
+P2033	Abgastemperatursensor 2 – Signal zu hoch
+P2080	Abgastemperatursensor 1 – Bereich/Funktion
+P2084	Abgastemperatursensor 2 – Bereich/Funktion
+P2100	Drosselklappensteller – Stromkreis offen
+P2101	Drosselklappensteller – Bereich/Funktion
+P2118	Drosselklappensteller – Strom
+P2119	Drosselklappe – Bereich/Funktion
+P2120	Pedalwertgeber D – Stromkreis
+P2122	Pedalwertgeber D – Signal zu niedrig
+P2123	Pedalwertgeber D – Signal zu hoch
+P2125	Pedalwertgeber E – Stromkreis
+P2127	Pedalwertgeber E – Signal zu niedrig
+P2128	Pedalwertgeber E – Signal zu hoch
+P2135	Drosselklappe/Pedalwertgeber – Spannungsvergleich
+P2138	Pedalwertgeber D/E – Spannungsvergleich
+P2146	Einspritzdüsen-Versorgung Gruppe A – Stromkreis offen
+P2149	Einspritzdüsen-Versorgung Gruppe B – Stromkreis offen
+P2226	Luftdrucksensor – Stromkreis
+P2227	Luftdrucksensor – Bereich/Funktion
+P2228	Luftdrucksensor – Signal zu niedrig
+P2229	Luftdrucksensor – Signal zu hoch
+P2263	Turbolader-Ladedrucksystem – Funktion
+P2264	Wasser-im-Kraftstoff-Sensor – Stromkreis
+P2269	Wasser im Kraftstoff erkannt (Dieselfilter entwässern)
+P2279	Ansaugsystem – Falschluft/Leck
+P2293	Kraftstoffdruckregler 2 – Funktion
+P2413	AGR-System – Funktion
+P242F	Partikelfilter – Ascheablagerung zu hoch
+P2452	Partikelfilter-Differenzdrucksensor – Stromkreis
+P2453	Partikelfilter-Differenzdrucksensor – Bereich/Funktion
+P2454	Partikelfilter-Differenzdrucksensor – Signal zu niedrig
+P2455	Partikelfilter-Differenzdrucksensor – Signal zu hoch
+P2456	Partikelfilter-Differenzdrucksensor – Signal unplausibel
+P2458	Partikelfilter-Regeneration – Dauer überschritten
+P2459	Partikelfilter-Regeneration – Häufigkeit zu hoch
+P2463	Partikelfilter – Rußbeladung zu hoch
+P2563	Ladedruck-Stellungssensor – Bereich/Funktion
+P2564	Ladedruck-Stellungssensor – Signal zu niedrig
+P2565	Ladedruck-Stellungssensor – Signal zu hoch
+P2602	Kühlmittelpumpe – Stromkreis Signal zu niedrig
+P2BAE	NOx-Überschreitung – AGR-Durchfluss zu gering
+U0001	CAN-Bus (High Speed) – Kommunikationsfehler
+U0073	Steuergeräte-Kommunikationsbus A – ausgeschaltet (Bus-Off)
+U0100	Keine Kommunikation mit Motorsteuergerät
+U0101	Keine Kommunikation mit Getriebesteuergerät
+U0121	Keine Kommunikation mit ABS-Steuergerät
+U0140	Keine Kommunikation mit Body Computer
+U0151	Keine Kommunikation mit Airbag-Steuergerät
+U0155	Keine Kommunikation mit Kombiinstrument
+U0401	Ungültige Daten vom Motorsteuergerät
+U0415	Ungültige Daten vom ABS-Steuergerät
