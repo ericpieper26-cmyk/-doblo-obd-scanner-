@@ -14,15 +14,28 @@ android {
         applicationId = "de.dobloobd.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
+    }
+
+    // Fester Schlüssel für die private Weitergabe (Sideload): Jede neue Version installiert sich
+    // über die alte. Bewusst im Repo abgelegt (Entscheidung des Eigentümers, keine Store-Veröffentlichung).
+    signingConfigs {
+        create("sideload") {
+            storeFile = file("sideload.keystore")
+            storePassword = "12b34edb879d1e98c3309c17"
+            keyAlias = "doblo"
+            keyPassword = "12b34edb879d1e98c3309c17"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Für private Nutzung mit dem Debug-Schlüssel signiert, damit die APK direkt installierbar ist.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("sideload")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("sideload")
         }
     }
 

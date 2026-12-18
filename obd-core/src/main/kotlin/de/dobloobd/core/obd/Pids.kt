@@ -40,6 +40,9 @@ object Pids {
         PidDef(0x21, "Strecke mit MIL an", "km", 2) { ab(it) },
         PidDef(0x31, "Strecke seit Fehlerlöschung", "km", 2) { ab(it) },
         PidDef(0x4D, "Zeit mit MIL an", "min", 2) { ab(it) },
+        PidDef(0xA6, "Kilometerstand", "km", 4, 1) { d ->
+            ((d[0].toLong() shl 24) or (d[1].toLong() shl 16) or (d[2].toLong() shl 8) or d[3].toLong()) / 10.0
+        },
     )
 
     private val byPid = all.associateBy { it.pid }
