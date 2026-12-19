@@ -4,7 +4,7 @@ Kostenlose, werbefreie Android-App zum **Auslesen und Löschen von OBD2-Fehlerco
 WLAN-ELM327-Adapter (getestet gegen den Simulator, Zielfahrzeug: Fiat Doblo 263, 1.3 Multijet, Bj. 2016,
 Adapter: cartrend OBDII WiFi, Art.-Nr. 10559).
 
-## Funktionen (v0.5)
+## Funktionen (v0.6)
 
 | Bereich | Inhalt |
 |---|---|

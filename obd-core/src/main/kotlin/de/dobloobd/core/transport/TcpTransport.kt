@@ -42,7 +42,7 @@ class TcpTransport(
                 s.tcpNoDelay = true
                 s.connect(InetSocketAddress(host, port), connectTimeoutMs)
                 socket = s
-                input = s.getInputStream()
+                input = java.io.BufferedInputStream(s.getInputStream())
                 output = s.getOutputStream()
             } catch (e: IOException) {
                 closeQuietly()
@@ -74,7 +74,10 @@ class TcpTransport(
                     } catch (e: SocketTimeoutException) {
                         throw TransportException("Zeitüberschreitung bei '$command'", e)
                     }
-                    if (b == -1) throw TransportException("Adapter hat die Verbindung getrennt")
+                    if (b == -1) {
+                        closeQuietly()
+                        throw TransportException("Adapter hat die Verbindung getrennt")
+                    }
                     val c = b.toChar()
                     if (c == '>') break
                     if (b != 0) sb.append(c)

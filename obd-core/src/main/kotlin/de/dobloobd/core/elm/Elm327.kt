@@ -18,6 +18,15 @@ class Elm327(private val transport: ObdTransport) {
     var bus: BusType = BusType.CAN_11
         private set
 
+    /** `true`, wenn die letzte OBD-Antwort wegen „BUFFER FULL“ abgeschnitten wurde. */
+    var lastResponseTruncated: Boolean = false
+        private set
+
+    /** Leerzeichen in der Adapterausgabe an/aus (aus = ein Drittel weniger Daten bei langen Antworten). */
+    suspend fun setSpaces(on: Boolean) {
+        runCatching { at(if (on) "ATS1" else "ATS0") }
+    }
+
     /** Initialisiert Adapter und Fahrzeugbus. Zündung muss an sein. */
     suspend fun initialize(): AdapterInfo {
         transport.open()
@@ -75,9 +84,12 @@ class Elm327(private val transport: ObdTransport) {
     suspend fun obd(command: String, timeoutMs: Long = 4_000): List<EcuMessage> {
         val raw = transport.send(command, timeoutMs)
         val cleaned = ElmResponse.clean(raw, command)
+        lastResponseTruncated = false
         when (cleaned.error) {
             null -> Unit
             ElmError.NO_DATA -> return emptyList()
+            // Klone mit kleinem Puffer: bis dahin empfangene Zeilen trotzdem auswerten.
+            ElmError.BUFFER_FULL -> lastResponseTruncated = true
             else -> throw ElmException(cleaned.error, command)
         }
         return FrameAssembler.assemble(cleaned.lines, bus)

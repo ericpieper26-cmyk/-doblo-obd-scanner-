@@ -132,6 +132,11 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
         val ecus = generic.ecus.map { it.copy(ecu = "${it.ecu} – OBD2") }.toMutableList()
         scan.filter { it.dtcs.isNotEmpty() }.forEach { ecus += EcuDtcs("${it.ecu} – Fiat-Fehlerspeicher", it.dtcs) }
+        val truncated = scan.filter { it.truncated }.map { it.ecu }
+        val problems = generic.problems.toMutableList()
+        if (truncated.isNotEmpty()) {
+            problems += "Antwort vom Adapter abgeschnitten bei: ${truncated.joinToString()} – evtl. nicht alle Codes sichtbar"
+        }
 
         val reached = scan.filter { it.route != null }.map { it.ecu }
         val missing = scan.filter { it.route == null }.map { it.ecu }
@@ -141,7 +146,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.update {
             it.copy(
-                dtcs = ecus, clearResults = null, readProblems = generic.problems,
+                dtcs = ecus, clearResults = null, readProblems = problems,
                 ecuSummary = summary, scanStatus = null, monitor = monitor ?: it.monitor,
             )
         }
@@ -175,12 +180,13 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         liveJob = viewModelScope.launch {
             _state.update { it.copy(liveRunning = true) }
             try {
-                val pids = svc.livePids()
+                val pids = svc.withReconnect { livePids() }
                 if (pids.isEmpty()) {
                     _state.update { it.copy(message = "Keine Messwerte lesbar – bitte Log teilen") }
                     return@launch
                 }
                 while (isActive) {
+                    runCatching { svc.ensureConnected() }
                     val values = pids.mapNotNull { def -> runCatching { svc.readPid(def.pid) }.getOrNull() }
                     _state.update { it.copy(live = values) }
                     delay(300)
@@ -256,7 +262,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
             if (wasLive) stopLive()
             _state.update { it.copy(busy = true) }
             try {
-                block(svc)
+                svc.withReconnect { block(this) }
             } catch (e: Exception) {
                 _state.update { it.copy(message = e.message ?: e.toString()) }
             } finally {

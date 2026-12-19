@@ -125,4 +125,48 @@ class ObdServiceTest {
         assertTrue(obd.readAllEcus().all { it.dtcs.isEmpty() })
         assertEquals(12.7, obd.readPid(0x42)!!.value, 0.001)
     }
+
+    @Test
+    fun `Doblo engine - narrow UDS mask avoids buffer overflow`() = runTest {
+        val sim = SimulatedTransport(
+            latencyMs = 0, initialDtcs = emptyList(), pendingDtcs = emptyList(),
+            canId29 = true, engineUdsLikeDoblo = true,
+        )
+        val obd = ObdService(sim)
+        obd.connect()
+        val engine = obd.readManufacturerDtcs()
+        assertEquals("UDS 29 Bit (Adresse 10)", engine.route?.name)
+        assertEquals(listOf("P0380", "P0670"), engine.dtcs.map { it.code })
+        assertTrue(!engine.truncated)
+        assertTrue(obd.clearDtcs().all { it.success })
+        assertTrue(obd.readManufacturerDtcs().dtcs.isEmpty())
+    }
+
+    @Test
+    fun `buffer full keeps partial data instead of failing`() = runTest {
+        val elm = de.dobloobd.core.elm.Elm327(object : de.dobloobd.core.transport.ObdTransport {
+            override val isOpen = true
+            override suspend fun open() {}
+            override fun close() {}
+            override suspend fun send(command: String, timeoutMs: Long) =
+                if (command.startsWith("AT")) "OK\r"
+                else "18DAF110100B5902FF038013\r18DAF110210906701309\rBUFFER FULL\r"
+        })
+        // Bus manuell auf 29 Bit stellen
+        elm.setProtocol("7")
+        val msgs = elm.obd("190209")
+        assertTrue(elm.lastResponseTruncated)
+        val dtcs = de.dobloobd.core.obd.ManufacturerDiagnostics.parseUds(msgs.single().payload)!!
+        assertEquals(listOf("P0380", "P0670"), dtcs.map { it.code })
+    }
+
+    @Test
+    fun `reconnects after the adapter dropped the connection`() = runTest {
+        val sim = SimulatedTransport(latencyMs = 0, canId29 = true)
+        val obd = ObdService(sim)
+        obd.connect()
+        sim.close() // Adapter trennt (wie im Feldtest nach dem Scan)
+        assertEquals("ZFA26300000771932", obd.withReconnect { readVin() })
+        assertTrue(obd.withReconnect { livePids() }.isNotEmpty())
+    }
 }

@@ -20,7 +20,7 @@ data class ClearResult(val ecu: String, val success: Boolean, val message: Strin
 /**
  * Fachliche OBD2-Funktionen (SAE J1979) auf Basis eines [Elm327].
  */
-class ObdService(transport: ObdTransport, private val log: (String) -> Unit = {}) {
+class ObdService(private val transport: ObdTransport, private val log: (String) -> Unit = {}) {
 
     private val elm = Elm327(transport)
     private val fiat = ManufacturerDiagnostics(elm, log)
@@ -31,6 +31,29 @@ class ObdService(transport: ObdTransport, private val log: (String) -> Unit = {}
         val info = elm.initialize()
         fiat.rememberBaseProtocol(info.bus)
         return info
+    }
+
+    /**
+     * Manche WLAN-Klone trennen die Verbindung nach langen Antworten oder Pausen.
+     * Stellt sie bei Bedarf wieder her (inkl. Adapter-Initialisierung).
+     */
+    suspend fun ensureConnected() {
+        if (transport.isOpen) return
+        log("Verbindung zum Adapter verloren – verbinde neu")
+        connect()
+    }
+
+    /** Führt [block] aus und versucht es nach einem Verbindungsabbruch einmal erneut. */
+    suspend fun <T> withReconnect(block: suspend ObdService.() -> T): T {
+        ensureConnected()
+        return try {
+            block()
+        } catch (e: de.dobloobd.core.transport.TransportException) {
+            log("Verbindungsfehler: ${e.message} – neuer Versuch")
+            transport.close()
+            ensureConnected()
+            block()
+        }
     }
 
     /** Liest den Fiat-Herstellerspeicher des Motorsteuergeräts (siehe [ManufacturerDiagnostics]). */
@@ -131,7 +154,7 @@ class ObdService(transport: ObdTransport, private val log: (String) -> Unit = {}
             if (base + 0x20 !in pids) break
             base += 0x20
         }
-        supportedCache = result
+        if (result.isNotEmpty()) supportedCache = result
         return result
     }
 

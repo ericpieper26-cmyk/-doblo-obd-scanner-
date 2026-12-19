@@ -14,6 +14,11 @@ class SimulatedTransport(
     manufacturerDtcs: List<String> = listOf("P0380", "P0670"),
     /** Fahrzeug spricht OBD nur mit 29-Bit-IDs (wie Erics Doblo: ISO 15765-4 CAN 29/500). */
     private val canId29: Boolean = false,
+    /**
+     * Motorsteuergerät verhält sich wie Erics Doblo: UDS statt KWP2000, und `1902FF` liefert
+     * so viele Datensätze, dass der Adapter mit „BUFFER FULL“ abbricht.
+     */
+    private val engineUdsLikeDoblo: Boolean = false,
 ) : ObdTransport {
 
     private var open = false
@@ -61,12 +66,24 @@ class SimulatedTransport(
         // Airbag (Adresse 58) spricht UDS.
         if (protocol == "7" && header == "DA58F1") {
             return when (cmd) {
-                "1902FF" -> fiatFrames(listOf(0x59, 0x02, 0xFF) + airbag.flatMap { encode(it) + listOf(0x00, 0x09) }, "58")
+                "190209", "1902FF" -> fiatFrames(listOf(0x59, 0x02, 0xFF) + airbag.flatMap { encode(it) + listOf(0x00, 0x09) }, "58")
                 "14FFFFFF" -> { airbag.clear(); fiatFrames(listOf(0x54), "58") }
                 else -> fiatFrames(listOf(0x7F, cmd.take(2).toInt(16), 0x11), "58")
             }
         }
         if (protocol == "7" && header.startsWith("DA") && header != "DA10F1" && header != "DB33F1") return "NO DATA"
+        if (protocol == "7" && header == "DA10F1" && engineUdsLikeDoblo) {
+            return when (cmd) {
+                "190209" -> fiatFrames(listOf(0x59, 0x02, 0xFF) + fiat.flatMap { encode(it) + listOf(0x13, 0x09) })
+                "1902FF" -> {
+                    // ~60 Datensätze (alle bekannten Codes, Status 0) → Puffer läuft über.
+                    val all = listOf(0x59, 0x02, 0xFF) + (1..60).flatMap { listOf(0x01, it, 0x00, 0x00) }
+                    fiatFrames(all).lines().take(12).joinToString("\r") + "\rBUFFER FULL"
+                }
+                "14FFFFFF" -> { fiat.clear(); fiatFrames(listOf(0x54)) }
+                else -> fiatFrames(listOf(0x7F, cmd.take(2).toInt(16), 0x11))
+            }
+        }
         if (protocol == "7" && header == "DA10F1") {
             return when (cmd) {
                 "1800FF00" -> fiatFrames(listOf(0x58, fiat.size) + fiat.flatMap { encode(it) + 0xE0 })

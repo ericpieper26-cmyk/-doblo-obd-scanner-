@@ -31,14 +31,26 @@ class ManufacturerDiagnostics(private val elm: Elm327, private val log: (String)
         val receive: String,
         val service: Service,
     ) {
-        val readRequest get() = if (service == Service.UDS) "1902FF" else "1800FF00"
+        /**
+         * UDS: zuerst nur aktive/bestätigte Fehler (Statusmaske 09). `1902FF` listet bei Fiat-
+         * Motorsteuergeräten alle bekannten Codes und sprengt den Puffer billiger ELM327-Klone.
+         */
+        val readRequests get() = if (service == Service.UDS) listOf("190209", "1902FF") else listOf("1800FF00")
+        val readRequest get() = readRequests.first()
         val clearRequest get() = if (service == Service.UDS) "14FFFFFF" else "14FF00"
         val session get() = if (service == Service.UDS) "1003" else "1081"
     }
 
-    data class ReadResult(val ecu: String, val route: Route?, val dtcs: List<Dtc>, val tried: List<String>)
+    data class ReadResult(
+        val ecu: String,
+        val route: Route?,
+        val dtcs: List<Dtc>,
+        val tried: List<String>,
+        /** Antwort wurde vom Adapter abgeschnitten; es können weitere Codes existieren. */
+        val truncated: Boolean = false,
+    )
 
-    private data class Working(val route: Route, val needsSession: Boolean)
+    private data class Working(val route: Route, val needsSession: Boolean, val request: String)
 
     private val working = linkedMapOf<String, Working>()
 
@@ -91,8 +103,13 @@ class ManufacturerDiagnostics(private val elm: Elm327, private val log: (String)
             }
             when (outcome) {
                 is Attempt.Ok -> {
-                    working[target.name] = Working(route, outcome.needsSession)
-                    return ReadResult(target.name, route, outcome.dtcs, tried + "${route.name}: OK")
+                    working[target.name] = Working(route, outcome.needsSession, outcome.request)
+                    val note = if (outcome.truncated) " (Antwort abgeschnitten)" else ""
+                    return ReadResult(
+                        target.name, route, outcome.dtcs,
+                        tried + "${route.name} [${outcome.request}]: OK, ${outcome.dtcs.size} Code(s)$note",
+                        outcome.truncated,
+                    )
                 }
                 is Attempt.Failed -> tried += "${route.name}: ${outcome.reason}"
             }
@@ -124,34 +141,51 @@ class ManufacturerDiagnostics(private val elm: Elm327, private val log: (String)
     }
 
     private sealed interface Attempt {
-        data class Ok(val dtcs: List<Dtc>, val needsSession: Boolean) : Attempt
+        data class Ok(val dtcs: List<Dtc>, val needsSession: Boolean, val request: String, val truncated: Boolean) : Attempt
         data class Failed(val reason: String) : Attempt
     }
 
     private suspend fun attempt(route: Route): Attempt {
         select(route)
         var needsSession = false
-        var reply = elm.obd(route.readRequest, timeoutMs = 5_000).finalResponse()
-            ?: return Attempt.Failed("keine Antwort")
-        if (reply.isNegative() && reply.payload.getOrNull(2) in setOf(0x22, 0x7E, 0x7F, 0x80)) {
-            val session = elm.obd(route.session).finalResponse()
-            if (session != null && !session.isNegative()) {
-                needsSession = true
-                reply = elm.obd(route.readRequest, timeoutMs = 5_000).finalResponse()
-                    ?: return Attempt.Failed("keine Antwort")
+        var lastFailure: Attempt.Failed = Attempt.Failed("keine Antwort")
+        for (request in route.readRequests) {
+            var reply = elm.obd(request, timeoutMs = 5_000).finalResponse()
+            if (reply == null) {
+                // Gar keine Antwort: dieses Steuergerät ist über diese Route nicht erreichbar.
+                if (!elm.lastResponseTruncated) return lastFailure
+                lastFailure = Attempt.Failed("Antwort zu lang für den Adapter")
+                continue
             }
+            if (reply.isNegative() && reply.payload.getOrNull(2) in setOf(0x22, 0x7E, 0x7F, 0x80) && !needsSession) {
+                val session = elm.obd(route.session).finalResponse()
+                if (session != null && !session.isNegative()) {
+                    needsSession = true
+                    reply = elm.obd(request, timeoutMs = 5_000).finalResponse() ?: continue
+                }
+            }
+            if (reply.isNegative()) {
+                lastFailure = Attempt.Failed("abgelehnt (${ObdService.negativeResponse(reply.payload.getOrNull(2))})")
+                // Dienst gar nicht vorhanden: andere Statusmaske hilft nicht.
+                if (reply.payload.getOrNull(2) == 0x11) return lastFailure
+                continue
+            }
+            val truncated = elm.lastResponseTruncated
+            val dtcs = when (route.service) {
+                Service.UDS -> parseUds(reply.payload)
+                Service.KWP -> parseKwp(reply.payload)
+            }
+            if (dtcs == null) {
+                lastFailure = Attempt.Failed("unerwartete Antwort")
+                continue
+            }
+            return Attempt.Ok(dtcs, needsSession, request, truncated)
         }
-        if (reply.isNegative()) {
-            return Attempt.Failed("abgelehnt (${ObdService.negativeResponse(reply.payload.getOrNull(2))})")
-        }
-        val dtcs = when (route.service) {
-            Service.UDS -> parseUds(reply.payload)
-            Service.KWP -> parseKwp(reply.payload)
-        } ?: return Attempt.Failed("unerwartete Antwort")
-        return Attempt.Ok(dtcs, needsSession)
+        return lastFailure
     }
 
     private suspend fun select(route: Route) {
+        elm.setSpaces(false)
         elm.setProtocol(route.protocol)
         elm.setHeader(route.header)
         elm.setReceiveAddress(route.receive)
@@ -166,6 +200,7 @@ class ManufacturerDiagnostics(private val elm: Elm327, private val log: (String)
 
     private suspend fun restore() {
         runCatching {
+            elm.setSpaces(true)
             elm.setReceiveAddress(null)
             elm.setProtocol(restoreProtocol)
             elm.setHeader(if (restoreProtocol == "7") "DB33F1" else "7DF")
