@@ -58,9 +58,17 @@ P0243	Ladedruckregelventil A – Stromkreis
 P0245	Ladedruckregelventil A – Signal zu niedrig
 P0246	Ladedruckregelventil A – Signal zu hoch
 P0251	Einspritzpumpe – Mengensteuerung (Nocken/Rotor)
+P0261	Einspritzdüse Zylinder 1 – Signal zu niedrig
+P0262	Einspritzdüse Zylinder 1 – Signal zu hoch
 P0263	Zylinder 1 – Beitrag/Gleichlauf
+P0264	Einspritzdüse Zylinder 2 – Signal zu niedrig
+P0265	Einspritzdüse Zylinder 2 – Signal zu hoch
 P0266	Zylinder 2 – Beitrag/Gleichlauf
+P0267	Einspritzdüse Zylinder 3 – Signal zu niedrig
+P0268	Einspritzdüse Zylinder 3 – Signal zu hoch
 P0269	Zylinder 3 – Beitrag/Gleichlauf
+P0270	Einspritzdüse Zylinder 4 – Signal zu niedrig
+P0271	Einspritzdüse Zylinder 4 – Signal zu hoch
 P0272	Zylinder 4 – Beitrag/Gleichlauf
 P0299	Turbolader – Ladedruck zu niedrig (Underboost)
 P0300	Zufällige/mehrfache Verbrennungsaussetzer erkannt

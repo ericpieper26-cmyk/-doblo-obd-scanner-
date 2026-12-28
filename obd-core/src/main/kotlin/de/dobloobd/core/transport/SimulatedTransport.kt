@@ -66,7 +66,7 @@ class SimulatedTransport(
         // Airbag (Adresse 58) spricht UDS.
         if (protocol == "7" && header == "DA58F1") {
             return when (cmd) {
-                "190209", "1902FF" -> fiatFrames(listOf(0x59, 0x02, 0xFF) + airbag.flatMap { encode(it) + listOf(0x00, 0x09) }, "58")
+                "19020D", "190209", "1902FF" -> fiatFrames(listOf(0x59, 0x02, 0xFF) + airbag.flatMap { encode(it) + listOf(0x00, 0x09) }, "58")
                 "14FFFFFF" -> { airbag.clear(); fiatFrames(listOf(0x54), "58") }
                 else -> fiatFrames(listOf(0x7F, cmd.take(2).toInt(16), 0x11), "58")
             }
@@ -74,7 +74,7 @@ class SimulatedTransport(
         if (protocol == "7" && header.startsWith("DA") && header != "DA10F1" && header != "DB33F1") return "NO DATA"
         if (protocol == "7" && header == "DA10F1" && engineUdsLikeDoblo) {
             return when (cmd) {
-                "190209" -> fiatFrames(listOf(0x59, 0x02, 0xFF) + fiat.flatMap { encode(it) + listOf(0x13, 0x09) })
+                "19020D", "190209" -> fiatFrames(listOf(0x59, 0x02, 0xFF) + fiat.flatMap { encode(it) + listOf(0x13, 0x09) })
                 "1902FF" -> {
                     // ~60 Datensätze (alle bekannten Codes, Status 0) → Puffer läuft über.
                     val all = listOf(0x59, 0x02, 0xFF) + (1..60).flatMap { listOf(0x01, it, 0x00, 0x00) }

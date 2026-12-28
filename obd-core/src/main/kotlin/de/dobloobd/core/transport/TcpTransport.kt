@@ -17,13 +17,14 @@ import javax.net.SocketFactory
  *
  * Auf Android muss [socketFactory] die Factory des WLAN-Netzwerks sein
  * (`Network.socketFactory`), sonst routet das System den Socket ggf. über Mobilfunk,
- * weil das Adapter-WLAN kein Internet hat.
+ * weil das Adapter-WLAN kein Internet hat. Sie wird bei jedem Verbindungsaufbau neu geholt:
+ * Nach einem WLAN-Abbruch ist das alte Netzwerk ungültig (EPERM beim Binden).
  */
 class TcpTransport(
     private val host: String,
     private val port: Int,
-    private val socketFactory: SocketFactory = SocketFactory.getDefault(),
     private val connectTimeoutMs: Int = 5_000,
+    private val socketFactory: suspend () -> SocketFactory = { SocketFactory.getDefault() },
 ) : ObdTransport {
 
     private val mutex = Mutex()
@@ -38,7 +39,7 @@ class TcpTransport(
         mutex.withLock {
             if (isOpen) return@withLock
             try {
-                val s = socketFactory.createSocket()
+                val s = socketFactory().createSocket()
                 s.tcpNoDelay = true
                 s.connect(InetSocketAddress(host, port), connectTimeoutMs)
                 socket = s

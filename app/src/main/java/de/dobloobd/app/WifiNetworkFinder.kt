@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import javax.net.SocketFactory
 import kotlin.coroutines.resume
 
@@ -21,8 +22,10 @@ class WifiNetworkFinder(context: Context) {
 
     private val cm = context.getSystemService(ConnectivityManager::class.java)
 
-    suspend fun wifiSocketFactory(timeoutMs: Long = 3_000): SocketFactory? =
+    /** Ohne WLAN abbrechen statt über Mobilfunk zu suchen – dort ist der Adapter nie erreichbar. */
+    suspend fun wifiSocketFactory(timeoutMs: Long = 3_000): SocketFactory =
         findWifiNetwork(timeoutMs)?.socketFactory
+            ?: throw IOException("Handy ist nicht im WLAN des Adapters")
 
     private suspend fun findWifiNetwork(timeoutMs: Long): Network? = withTimeoutOrNull(timeoutMs) {
         suspendCancellableCoroutine { cont ->

@@ -32,10 +32,11 @@ class ManufacturerDiagnostics(private val elm: Elm327, private val log: (String)
         val service: Service,
     ) {
         /**
-         * UDS: zuerst nur aktive/bestätigte Fehler (Statusmaske 09). `1902FF` listet bei Fiat-
+         * UDS: zuerst aktive, vorgemerkte und bestätigte Fehler (Statusmaske 0D), dann ohne die
+         * vorgemerkten (09). `1902FF` listet bei Fiat-
          * Motorsteuergeräten alle bekannten Codes und sprengt den Puffer billiger ELM327-Klone.
          */
-        val readRequests get() = if (service == Service.UDS) listOf("190209", "1902FF") else listOf("1800FF00")
+        val readRequests get() = if (service == Service.UDS) listOf("19020D", "190209", "1902FF") else listOf("1800FF00")
         val readRequest get() = readRequests.first()
         val clearRequest get() = if (service == Service.UDS) "14FFFFFF" else "14FF00"
         val session get() = if (service == Service.UDS) "1003" else "1081"
@@ -214,6 +215,18 @@ class ManufacturerDiagnostics(private val elm: Elm327, private val log: (String)
 
         private fun EcuMessage.isNegative() = payload.firstOrNull() == 0x7F
 
+        /** Bedeutung des Fehlerart-Bytes (ISO 15031-6 / SAE J2012), nur eindeutige Werte. */
+        fun failureType(ftb: Int): String? = when (ftb) {
+            0x11 -> "Kurzschluss nach Masse"
+            0x12 -> "Kurzschluss nach Plus"
+            0x13 -> "Unterbrechung"
+            0x14 -> "Kurzschluss nach Masse oder Unterbrechung"
+            0x15 -> "Kurzschluss nach Plus oder Unterbrechung"
+            0x16 -> "Spannung zu niedrig"
+            0x17 -> "Spannung zu hoch"
+            else -> null
+        }
+
         /** UDS 59 02 <Maske> [DTC-hi DTC-mid FTB Status]* */
         fun parseUds(payload: List<Int>): List<Dtc>? {
             if (payload.size < 3 || payload[0] != 0x59 || payload[1] != 0x02) return null
@@ -225,7 +238,7 @@ class ManufacturerDiagnostics(private val elm: Elm327, private val log: (String)
                     if (status and 0x08 != 0) add("gespeichert")
                     if (status and 0x04 != 0) add("ausstehend")
                     if (status and 0x80 != 0) add("Warnleuchte")
-                    if (ftb != 0) add("Fehlerart %02X".format(ftb))
+                    if (ftb != 0) add("Fehlerart %02X".format(ftb) + (failureType(ftb)?.let { " = $it" } ?: ""))
                 }
                 base.copy(detail = parts.joinToString(", "))
             }.distinctBy { it.code + it.detail }

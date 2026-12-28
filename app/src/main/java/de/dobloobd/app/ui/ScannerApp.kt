@@ -133,7 +133,7 @@ fun ScannerApp(vm: ScannerViewModel, onShare: (String) -> Unit) {
             } else {
                 when (Tab.entries[tab]) {
                     Tab.FAULTS -> FaultsScreen(state, vm)
-                    Tab.LIVE -> LiveScreen(state, vm)
+                    Tab.LIVE -> LiveScreen(state, vm, onShare)
                     Tab.VEHICLE -> VehicleScreen(state, vm)
                     Tab.TERMINAL -> TerminalScreen(state, vm)
                     Tab.LOG -> LogScreen(state, vm, onShare)
@@ -348,10 +348,29 @@ private fun FaultsScreen(state: UiState, vm: ScannerViewModel) {
 }
 
 @Composable
-private fun LiveScreen(state: UiState, vm: ScannerViewModel) {
+private fun LiveScreen(state: UiState, vm: ScannerViewModel, onShare: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = vm::toggleLive, modifier = Modifier.fillMaxWidth(), enabled = !state.busy) {
             Text(if (state.liveRunning) "Stopp" else "Live-Daten starten")
+        }
+        if (state.recording.isNotEmpty()) {
+            OutlinedButton(onClick = { onShare(vm.buildRecording()) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Messwerte teilen")
+            }
+        }
+        state.startResult?.let {
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (it.pressureTooLow) MaterialTheme.colorScheme.errorContainer
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                ),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Startversuch", style = MaterialTheme.typography.titleSmall)
+                    Text(it.text)
+                }
+            }
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(state.live, key = { it.def.pid }) { v ->
@@ -421,10 +440,10 @@ private fun TerminalScreen(state: UiState, vm: ScannerViewModel) {
                 value = input, onValueChange = { input = it }, singleLine = true,
                 modifier = Modifier.weight(1f), label = { Text("Befehl") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { vm.sendTerminal(input); input = "" }),
+                keyboardActions = KeyboardActions(onSend = { if (!state.busy) { vm.sendTerminal(input); input = "" } }),
             )
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { vm.sendTerminal(input); input = "" }) { Text("Senden") }
+            Button(onClick = { vm.sendTerminal(input); input = "" }, enabled = !state.busy) { Text("Senden") }
         }
     }
 }

@@ -11,10 +11,13 @@ import de.dobloobd.core.obd.EcuDtcs
 import de.dobloobd.core.obd.MonitorStatus
 import de.dobloobd.core.obd.ObdService
 import de.dobloobd.core.obd.PidValue
+import de.dobloobd.core.obd.StartDiagnosis
 import de.dobloobd.core.transport.LoggingTransport
 import de.dobloobd.core.transport.SimulatedTransport
 import de.dobloobd.core.transport.TcpTransport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +49,9 @@ data class UiState(
     val voltage: String? = null,
     val live: List<PidValue> = emptyList(),
     val liveRunning: Boolean = false,
+    /** Aufgezeichnete Messwerte als CSV-Zeilen (Uhrzeit;Messwert;Wert;Einheit). */
+    val recording: List<String> = emptyList(),
+    val startResult: StartDiagnosis.Result? = null,
     val terminal: List<String> = emptyList(),
     val log: List<String> = emptyList(),
     /** Probleme beim letzten Auslesen (nicht lesbare Speicher, Fiat-Speicher nicht erreichbar). */
@@ -94,19 +100,20 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
                     SimulatedTransport()
                 } else {
                     val port = s.port.toIntOrNull() ?: 35000
-                    val factory = wifi.wifiSocketFactory() ?: javax.net.SocketFactory.getDefault()
-                    TcpTransport(s.host, port, factory)
+                    TcpTransport(s.host, port) { wifi.wifiSocketFactory() }
                 }
                 val service = ObdService(LoggingTransport(transport, ::appendLog), ::appendLog)
                 val info = service.connect()
                 obd = service
-                _state.update { it.copy(connection = ConnectionState.Connected(info, s.demoMode), voltage = info.batteryVoltage) }
+                _state.update { it.copy(connection = ConnectionState.Connected(info, s.demoMode), voltage = info.batteryVoltage, busy = true) }
                 runCatching { loadVehicle(service) }
                 runCatching { loadDtcs(service) }
             } catch (e: Exception) {
                 obd?.disconnect()
                 obd = null
                 _state.update { it.copy(connection = ConnectionState.Failed(e.message ?: e.toString())) }
+            } finally {
+                _state.update { it.copy(busy = false) }
             }
         }
     }
@@ -177,8 +184,10 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun startLive() {
         val svc = obd ?: return
+        if (_state.value.busy) return
+        val start = StartDiagnosis()
         liveJob = viewModelScope.launch {
-            _state.update { it.copy(liveRunning = true) }
+            _state.update { it.copy(liveRunning = true, recording = emptyList(), startResult = null) }
             try {
                 val pids = svc.withReconnect { livePids() }
                 if (pids.isEmpty()) {
@@ -186,9 +195,28 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 while (isActive) {
-                    runCatching { svc.ensureConnected() }
-                    val values = pids.mapNotNull { def -> runCatching { svc.readPid(def.pid) }.getOrNull() }
-                    _state.update { it.copy(live = values) }
+                    try {
+                        svc.ensureConnected()
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        _state.update { it.copy(live = emptyList(), message = "Verbindung weg: ${e.message}") }
+                        delay(2_000)
+                        continue
+                    }
+                    val rows = mutableListOf<String>()
+                    val values = pids.mapNotNull { def ->
+                        val value = try {
+                            svc.readPid(def.pid)
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            null
+                        }
+                        value?.also { rows += "${now()};${def.name};${it.number};${def.unit}" }
+                    }
+                    start.add(values.find { it.def.pid == 0x0C }?.value, values.find { it.def.pid == 0x23 }?.value)
+                    _state.update {
+                        it.copy(live = values, startResult = start.result, recording = (it.recording + rows).takeLast(20_000))
+                    }
                     delay(300)
                 }
             } catch (e: Exception) {
@@ -215,11 +243,28 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun appendLog(line: String) {
-        val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.GERMANY).format(Date())
-        _state.update { it.copy(log = (it.log + "$time $line").takeLast(1_000)) }
+        _state.update { it.copy(log = (it.log + "${now()} $line").takeLast(5_000)) }
+    }
+
+    private fun now(): String = SimpleDateFormat("HH:mm:ss.SSS", Locale.GERMANY).format(Date())
+
+    /** Aufgezeichnete Live-Daten zum Teilen (öffnet auch in Excel/Tabellen). */
+    fun buildRecording(): String = buildString {
+        val s = _state.value
+        appendLine("Doblo OBD – Messwerte ${SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY).format(Date())}")
+        s.startResult?.let { appendLine(it.text) }
+        appendLine()
+        appendLine("Uhrzeit;Messwert;Wert;Einheit")
+        lastLinesForSharing(s.recording).forEach { appendLine(it) }
     }
 
     fun clearLog() = _state.update { it.copy(log = emptyList()) }
+
+    /** Android bricht beim Teilen sehr großer Texte ab; deshalb nur die neuesten Zeilen. */
+    private fun lastLinesForSharing(lines: List<String>, maxChars: Int = 150_000): List<String> {
+        var used = 0
+        return lines.takeLastWhile { used += it.length + 1; used <= maxChars }
+    }
 
     /** Rohdaten-Log als Text zum Teilen. */
     fun buildLogReport(): String = buildString {
@@ -228,7 +273,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         (s.connection as? ConnectionState.Connected)?.let { appendLine("Adapter: ${it.info.version}, ${it.info.protocol}") }
         s.monitor?.let { appendLine("MIL: ${if (it.milOn) "AN" else "aus"}, gemeldet: ${it.dtcCount}") }
         appendLine()
-        s.log.forEach { appendLine(it) }
+        lastLinesForSharing(s.log).forEach { appendLine(it) }
     }
 
     /** Textbericht zum Teilen (WhatsApp, Mail, Werkstatt). */
@@ -238,6 +283,7 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         s.vin?.let { appendLine("FIN: $it") }
         s.voltage?.let { appendLine("Bordspannung: $it") }
         s.monitor?.let { appendLine("Motorkontrollleuchte: ${if (it.milOn) "AN" else "aus"}") }
+        s.startResult?.let { appendLine("Startversuch: ${it.text}") }
         appendLine()
         val dtcs = s.dtcs.orEmpty()
         if (dtcs.isEmpty()) appendLine("Keine Fehlercodes.")
@@ -258,10 +304,10 @@ class ScannerViewModel(app: Application) : AndroidViewModel(app) {
         val svc = obd ?: return
         if (_state.value.busy) return
         viewModelScope.launch {
-            val wasLive = liveJob?.isActive == true
-            if (wasLive) stopLive()
             _state.update { it.copy(busy = true) }
             try {
+                // Erst warten, bis die Live-Abfrage wirklich beendet ist, sonst mischen sich Antworten.
+                liveJob?.cancelAndJoin()
                 svc.withReconnect { block(this) }
             } catch (e: Exception) {
                 _state.update { it.copy(message = e.message ?: e.toString()) }

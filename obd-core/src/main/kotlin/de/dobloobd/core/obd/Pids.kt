@@ -13,8 +13,10 @@ data class PidDef(
 }
 
 data class PidValue(val def: PidDef, val value: Double) {
+    val number: String get() = "%.${def.decimals}f".format(value)
+
     val formatted: String
-        get() = "%.${def.decimals}f".format(value) + if (def.unit.isNotEmpty()) " ${def.unit}" else ""
+        get() = number + if (def.unit.isNotEmpty()) " ${def.unit}" else ""
 }
 
 /** Für einen Diesel wie den 1.3 Multijet relevante Standard-PIDs. */
